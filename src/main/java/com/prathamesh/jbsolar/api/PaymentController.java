@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.prathamesh.jbsolar.api.dto.InvoiceResponse;
 import com.prathamesh.jbsolar.api.dto.PaymentResponse;
+import com.prathamesh.jbsolar.api.dto.PhonePeOrderResponse;
 import com.prathamesh.jbsolar.security.UserPrincipal;
 import com.prathamesh.jbsolar.service.InvoiceService;
 import com.prathamesh.jbsolar.service.PaymentService;
@@ -30,17 +31,18 @@ public class PaymentController {
         this.invoices = invoices;
     }
 
-    @PostMapping("/policies/{policyId}/payments/dummy-order")
-    public ResponseEntity<PaymentResponse> createDummyOrder(@PathVariable UUID policyId,
+    @PostMapping("/policies/{policyId}/payments/phonepe-order")
+    public ResponseEntity<PhonePeOrderResponse> createPhonePeOrder(@PathVariable UUID policyId,
             @AuthenticationPrincipal UserPrincipal principal) {
-        PaymentResponse payment = payments.createDummyOrder(policyId, principal);
-        return ResponseEntity.created(URI.create("/api/v1/payments/" + payment.id())).body(payment);
+        PhonePeOrderResponse payment = payments.createPhonePeOrder(policyId, principal);
+        return ResponseEntity.created(URI.create("/api/v1/payments/" + payment.paymentId() + "/status"))
+                .body(payment);
     }
 
-    @PostMapping("/payments/{paymentId}/simulate-success")
-    public PaymentResponse simulateSuccess(@PathVariable UUID paymentId,
+    @GetMapping("/payments/{paymentId}/status")
+    public PaymentResponse getPaymentStatus(@PathVariable UUID paymentId,
             @AuthenticationPrincipal UserPrincipal principal) {
-        return payments.simulateDummySuccess(paymentId, principal);
+        return payments.syncPhonePeStatus(paymentId, principal);
     }
 
     @GetMapping("/policies/{policyId}/invoice")

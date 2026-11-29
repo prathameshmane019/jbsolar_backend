@@ -1,5 +1,3 @@
-
-
 CREATE SEQUENCE IF NOT EXISTS vendor_code_seq
     START WITH 1
     INCREMENT BY 1
@@ -15,7 +13,7 @@ CREATE SEQUENCE IF NOT EXISTS plan_code_seq
     INCREMENT BY 1
     NO CYCLE;
 
-CREATE SEQUENCE IF NOT EXISTS farmer_code_seq
+CREATE SEQUENCE IF NOT EXISTS customer_code_seq
     START WITH 1
     INCREMENT BY 1
     NO CYCLE;
@@ -98,8 +96,8 @@ CREATE INDEX vendor_agents_deleted_at_index ON vendor_agents (deleted_at);
 -- ---------------------------------------------------------------------
 CREATE TABLE farmers (
                          id                UUID PRIMARY KEY,
-                         farmer_code     VARCHAR(50)  NOT NULL UNIQUE
-                                                                 DEFAULT 'FM-' || to_char(CURRENT_DATE, 'YYYY') || '-' || lpad(nextval('farmer_code_seq')::text, 6, '0'),
+                         customer_code   VARCHAR(50)  NOT NULL UNIQUE
+                                                                 DEFAULT 'FM-' || to_char(CURRENT_DATE, 'YYYY') || '-' || lpad(nextval('customer_code_seq')::text, 6, '0'),
                          full_name         VARCHAR(150) NOT NULL,
                          mobile            VARCHAR(20)  NOT NULL,
                          aadhaar_hash  VARCHAR(64)  NULL,

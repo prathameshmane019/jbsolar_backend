@@ -1,5 +1,6 @@
 package com.prathamesh.jbsolar.service;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -8,10 +9,20 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.phonepe.sdk.pg.common.exception.PhonePeException;
+import com.phonepe.sdk.pg.common.models.response.CallbackResponse;
+import com.phonepe.sdk.pg.common.models.response.CallbackType;
+import com.phonepe.sdk.pg.common.models.response.OrderStatusResponse;
+import com.phonepe.sdk.pg.common.models.response.PaymentDetail;
+import com.phonepe.sdk.pg.payments.v2.StandardCheckoutClient;
+import com.phonepe.sdk.pg.payments.v2.models.request.CreateSdkOrderRequest;
+import com.phonepe.sdk.pg.payments.v2.models.response.CreateSdkOrderResponse;
 import com.prathamesh.jbsolar.api.ApiException;
 import com.prathamesh.jbsolar.api.dto.PaymentResponse;
+import com.prathamesh.jbsolar.api.dto.PhonePeOrderResponse;
 import com.prathamesh.jbsolar.domain.Payment;
 import com.prathamesh.jbsolar.domain.PaymentStatus;
+import com.prathamesh.jbsolar.domain.Policy;
 import com.prathamesh.jbsolar.domain.PolicyStatus;
 import com.prathamesh.jbsolar.domain.UserRole;
 import com.prathamesh.jbsolar.repository.PaymentRepository;
@@ -24,83 +35,200 @@ public class PaymentService {
     private final PolicyRepository policies;
     private final PaymentRepository payments;
     private final InvoiceService invoices;
-    private final boolean dummyPaymentsEnabled;
+    private final StandardCheckoutClient phonePeClient;
+    private final String merchantId;
+    private final String redirectUrl;
+    private final String webhookUsername;
+    private final String webhookPassword;
 
     public PaymentService(PolicyRepository policies, PaymentRepository payments, InvoiceService invoices,
-            @Value("${app.payment.dummy-enabled:true}") boolean dummyPaymentsEnabled) {
+            StandardCheckoutClient phonePeClient,
+            @Value("${phonepe.merchant-id}") String merchantId,
+            @Value("${phonepe.redirect-url}") String redirectUrl,
+            @Value("${phonepe.webhook.username}") String webhookUsername,
+            @Value("${phonepe.webhook.password}") String webhookPassword) {
         this.policies = policies;
         this.payments = payments;
         this.invoices = invoices;
-        this.dummyPaymentsEnabled = dummyPaymentsEnabled;
+        this.phonePeClient = phonePeClient;
+        this.merchantId = merchantId;
+        this.redirectUrl = redirectUrl;
+        this.webhookUsername = webhookUsername;
+        this.webhookPassword = webhookPassword;
     }
 
-    public PaymentResponse createDummyOrder(UUID policyId, UserPrincipal principal) {
-        requireDummyPaymentsEnabled();
-        var policy = policies.findByIdForUpdate(policyId)
+    public PhonePeOrderResponse createPhonePeOrder(UUID policyId, UserPrincipal principal) {
+        Policy policy = policies.findByIdForUpdate(policyId)
                 .filter(row -> row.getDeletedAt() == null && canAccess(row.getVendor().getId(), principal))
                 .orElseThrow(this::policyNotFound);
         if (policy.getStatus() != PolicyStatus.PENDING) {
             throw new ApiException(HttpStatus.CONFLICT, "policy_not_payable",
                     "Only pending policies can start a payment");
         }
-        var existing = payments.findFirstByPolicyIdAndStatusOrderByCreatedAtDesc(policyId, PaymentStatus.PENDING);
-        if (existing.isPresent()) {
-            return toPaymentResponse(existing.get());
+
+        var existingPayment = payments.findFirstByPolicyIdAndGatewayAndStatusOrderByCreatedAtDesc(
+                policyId, "PHONEPE", PaymentStatus.PENDING);
+        if (existingPayment.isPresent()) {
+            throw new ApiException(HttpStatus.CONFLICT, "payment_in_progress",
+                    "A payment is already in progress for this policy; check its status before retrying");
         }
 
-        String reference = UUID.randomUUID().toString();
+        long amountPaise = toPaise(policy.getTotalAmount());
+        String merchantOrderId = UUID.randomUUID().toString();
+        CreateSdkOrderResponse response;
+        try {
+            CreateSdkOrderRequest request = CreateSdkOrderRequest.StandardCheckoutBuilder()
+                    .merchantOrderId(merchantOrderId)
+                    .amount(amountPaise)
+                    .redirectUrl(redirectUrl)
+                    .build();
+            response = phonePeClient.createSdkOrder(request);
+        } catch (PhonePeException exception) {
+            throw phonePeUnavailable();
+        }
+        if (response == null || isBlank(response.getOrderId()) || isBlank(response.getToken())) {
+            throw phonePeUnavailable();
+        }
+
         Payment payment = new Payment();
         payment.setPolicy(policy);
-        payment.setPaymentNumber(" PAY-" + reference.substring(0, 12).toUpperCase(java.util.Locale.ROOT));
-        payment.setGateway("DUMMY");
-        payment.setGatewayOrderId("dummy-order-" + reference);
+        payment.setGateway("PHONEPE");
+        payment.setGatewayOrderId(merchantOrderId);
         payment.setAmount(policy.getTotalAmount());
         payment.setStatus(PaymentStatus.PENDING);
-        return toPaymentResponse(payments.save(payment));
+        payments.save(payment);
+
+        return new PhonePeOrderResponse(payment.getId(), merchantId, response.getOrderId(), response.getToken());
     }
 
-    public PaymentResponse simulateDummySuccess(UUID paymentId, UserPrincipal principal) {
-        requireDummyPaymentsEnabled();
-        Payment payment = payments.findByIdForUpdate(paymentId)
-                .orElseThrow(this::paymentNotFound);
-        var policy = policies.findByIdForUpdate(payment.getPolicy().getId())
+    public PaymentResponse syncPhonePeStatus(UUID paymentId, UserPrincipal principal) {
+        Payment payment = payments.findById(paymentId).orElseThrow(this::paymentNotFound);
+        requirePhonePePayment(payment);
+        Policy policy = policies.findByIdForUpdate(payment.getPolicy().getId())
                 .filter(row -> row.getDeletedAt() == null && canAccess(row.getVendor().getId(), principal))
                 .orElseThrow(this::policyNotFound);
-        if (payment.getStatus() == PaymentStatus.SUCCESS) {
-            return toPaymentResponse(payment);
-        }
-        if (payment.getStatus() != PaymentStatus.PENDING || policy.getStatus() != PolicyStatus.PENDING) {
-            throw new ApiException(HttpStatus.CONFLICT, "payment_not_pending",
-                    "Only a pending payment for a pending policy can be confirmed");
+        Payment lockedPayment = payments.findByIdForUpdate(paymentId).orElseThrow(this::paymentNotFound);
+        return toPaymentResponse(syncStatus(lockedPayment, policy));
+    }
+
+    public void handlePhonePeWebhook(String authorization, String body) throws PhonePeException {
+        CallbackResponse callback = phonePeClient.validateCallback(webhookUsername, webhookPassword,
+                authorization, body);
+        if (callback == null || callback.getPayload() == null || !isOrderCallback(callback.getType())) {
+            return;
         }
 
-        Instant paidAt = Instant.now();
+        String merchantOrderId = callback.getPayload().getMerchantOrderId();
+        if (isBlank(merchantOrderId)) {
+            return;
+        }
+        payments.findByGatewayOrderId(merchantOrderId)
+                .filter(payment -> "PHONEPE".equals(payment.getGateway()))
+                .ifPresent(payment -> {
+                    Policy policy = policies.findByIdForUpdate(payment.getPolicy().getId())
+                            .orElseThrow(this::policyNotFound);
+                    Payment lockedPayment = payments.findByIdForUpdate(payment.getId())
+                            .orElseThrow(this::paymentNotFound);
+                    syncStatus(lockedPayment, policy);
+                });
+    }
+
+    private Payment syncStatus(Payment payment, Policy policy) {
+        if (payment.getStatus() != PaymentStatus.PENDING) {
+            return payment;
+        }
+
+        OrderStatusResponse status;
+        try {
+            status = phonePeClient.getOrderStatus(payment.getGatewayOrderId());
+        } catch (PhonePeException exception) {
+            throw phonePeUnavailable();
+        }
+        if (status == null) {
+            throw phonePeUnavailable();
+        }
+
+        if ("COMPLETED".equals(status.getState())) {
+            if (!payment.getGatewayOrderId().equals(status.getMerchantOrderId())
+                    || status.getAmount() != toPaise(payment.getAmount())) {
+                throw new ApiException(HttpStatus.CONFLICT, "payment_amount_mismatch",
+                        "PhonePe order details do not match the policy payment");
+            }
+            completePayment(payment, policy, status);
+        } else if ("FAILED".equals(status.getState())) {
+            payment.setStatus(PaymentStatus.FAILED);
+        }
+        return payment;
+    }
+
+    private void completePayment(Payment payment, Policy policy, OrderStatusResponse status) {
+        PaymentDetail completedDetail = status.getPaymentDetails() == null ? null
+                : status.getPaymentDetails().stream()
+                        .filter(detail -> detail != null && "COMPLETED".equals(detail.getState()))
+                        .findFirst()
+                        .orElse(null);
         payment.setStatus(PaymentStatus.SUCCESS);
-        payment.setGatewayPaymentId("dummy-payment-" + UUID.randomUUID());
-        payment.setPaymentMethod("DUMMY");
+        if (completedDetail != null) {
+            payment.setGatewayPaymentId(completedDetail.getTransactionId());
+            if (completedDetail.getPaymentMode() != null) {
+                payment.setPaymentMethod(completedDetail.getPaymentMode().name());
+            }
+        }
+        Instant paidAt = Instant.now();
         payment.setPaidAt(paidAt);
-        policy.setStatus(PolicyStatus.ACTIVE);
-        policy.setPurchasedAt(paidAt);
-
+        if (policy.getStatus() == PolicyStatus.PENDING) {
+            policy.setStatus(PolicyStatus.ACTIVE);
+            policy.setPurchasedAt(paidAt);
+        }
         invoices.createForPayment(policy, payment);
-        return toPaymentResponse(payment);
+    }
+
+    private boolean isOrderCallback(CallbackType type) {
+        return type == CallbackType.PG_ORDER_COMPLETED
+                || type == CallbackType.PG_ORDER_FAILED
+                || type == CallbackType.PG_TRANSACTION_ATTEMPT_FAILED
+                || type == CallbackType.CHECKOUT_ORDER_COMPLETED
+                || type == CallbackType.CHECKOUT_ORDER_FAILED
+                || type == CallbackType.CHECKOUT_TRANSACTION_ATTEMPT_FAILED;
+    }
+
+    private long toPaise(BigDecimal amount) {
+        try {
+            long paise = amount.movePointRight(2).longValueExact();
+            if (paise <= 0) {
+                throw new ArithmeticException("amount must be positive");
+            }
+            return paise;
+        } catch (ArithmeticException exception) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_payment_amount",
+                    "Payment amount must be a positive value with at most two decimal places");
+        }
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private void requirePhonePePayment(Payment payment) {
+        if (!"PHONEPE".equals(payment.getGateway())) {
+            throw new ApiException(HttpStatus.CONFLICT, "unsupported_payment_gateway",
+                    "This payment was not created through PhonePe");
+        }
     }
 
     private boolean canAccess(UUID vendorId, UserPrincipal principal) {
         return principal.role() == UserRole.ADMIN || vendorId.equals(principal.vendorId());
     }
 
-    private void requireDummyPaymentsEnabled() {
-        if (!dummyPaymentsEnabled) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "dummy_payments_disabled",
-                    "Dummy payment simulation is disabled");
-        }
-    }
-
     private PaymentResponse toPaymentResponse(Payment payment) {
         return new PaymentResponse(payment.getId(), payment.getPaymentNumber(), payment.getPolicy().getId(),
                 payment.getGateway(), payment.getGatewayOrderId(), payment.getAmount(), payment.getStatus(),
                 invoices.findIdByPolicyId(payment.getPolicy().getId()));
+    }
+
+    private ApiException phonePeUnavailable() {
+        return new ApiException(HttpStatus.BAD_GATEWAY, "phonepe_unavailable",
+                "PhonePe could not process the payment request");
     }
 
     private ApiException policyNotFound() {
@@ -110,5 +238,4 @@ public class PaymentService {
     private ApiException paymentNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "payment_not_found", "Payment was not found");
     }
-
 }

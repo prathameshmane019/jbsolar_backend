@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 import org.hibernate.annotations.UuidGenerator;
+import org.hibernate.annotations.Generated;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -37,7 +38,9 @@ public class Payment {
     @JoinColumn(name = "policy_id", nullable = false)
     private Policy policy;
 
-    @Column(name = "payment_number", nullable = false, unique = true, length = 50)
+    @Generated
+    @Column(name = "payment_number", nullable = false, unique = true, length = 50,
+            insertable = false, updatable = false)
     private String paymentNumber;
 
     @Column(nullable = false, length = 50)

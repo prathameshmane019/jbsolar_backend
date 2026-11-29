@@ -55,7 +55,7 @@ public class Farmer {
 
     @Generated
     @Column(
-            name = "farmer_code",
+            name = "customer_code",
             nullable = false,
             unique = true,
             length = 50,

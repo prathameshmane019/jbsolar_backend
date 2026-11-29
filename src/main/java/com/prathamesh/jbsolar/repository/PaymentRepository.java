@@ -14,7 +14,9 @@ import com.prathamesh.jbsolar.domain.PaymentStatus;
 import jakarta.persistence.LockModeType;
 
 public interface PaymentRepository extends JpaRepository<Payment, UUID> {
-    Optional<Payment> findFirstByPolicyIdAndStatusOrderByCreatedAtDesc(UUID policyId, PaymentStatus status);
+    Optional<Payment> findFirstByPolicyIdAndGatewayAndStatusOrderByCreatedAtDesc(
+            UUID policyId, String gateway, PaymentStatus status);
+    Optional<Payment> findByGatewayOrderId(String gatewayOrderId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Payment p where p.id = :id")

@@ -38,8 +38,6 @@ public class InvoiceService {
     }
     public void createForPayment(Policy policy, Payment payment) {
         Invoice invoice = new Invoice();
-        invoice.setInvoiceNumber("INV-" + UUID.randomUUID().toString()
-                .substring(0, 12).toUpperCase(java.util.Locale.ROOT));
         invoice.setPolicy(policy);
         invoice.setPayment(payment);
         invoice.setInvoiceDate(LocalDate.now(ZoneOffset.UTC));

@@ -40,4 +40,4 @@ services:
       - key: APP_ADMIN_PASSWORD
         sync: false
       - key: CORS_ALLOWED_ORIGINS
-        sync: false
+        value: https://jbsolar-pm.vercel.app

@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 import org.hibernate.annotations.UuidGenerator;
+import org.hibernate.annotations.Generated;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -31,7 +32,9 @@ public class Invoice {
     @UuidGenerator
     private UUID id;
 
-    @Column(name = "invoice_number", nullable = false, unique = true, length = 50)
+    @Generated
+    @Column(name = "invoice_number", nullable = false, unique = true, length = 50,
+            insertable = false, updatable = false)
     private String invoiceNumber;
 
     @OneToOne(fetch = FetchType.LAZY, optional = false)
