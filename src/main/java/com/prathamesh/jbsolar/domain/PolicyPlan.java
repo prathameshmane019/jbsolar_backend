@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
+import org.hibernate.annotations.Generated;
 import org.hibernate.annotations.UuidGenerator;
 
 import jakarta.persistence.Column;
@@ -38,6 +39,7 @@ public class PolicyPlan {
     )
     private UUID id;
 
+    @Generated
     @Column(
             name = "plan_code",
             nullable = false,

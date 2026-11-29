@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 import lombok.Data;
+import org.hibernate.annotations.Generated;
 import org.hibernate.annotations.UuidGenerator;
 
 import jakarta.persistence.Column;
@@ -39,6 +40,7 @@ public class Policy {
     @Column(nullable = false, updatable = false)
     private UUID id;
 
+    @Generated
     @Column(
             name = "policy_number",
             nullable = false,

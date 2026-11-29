@@ -64,7 +64,6 @@ public class FarmerService {
                         "Agent profile is unavailable");
             }
         }
-        farmer.setCustomerCode("F-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase());
         apply(farmer, request);
         farmer.setAadhaarHash(aadhaarHash);
         return toResponse(farmers.save(farmer));

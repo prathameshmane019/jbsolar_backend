@@ -4,6 +4,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -15,6 +17,7 @@ import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,15 +25,19 @@ import org.springframework.transaction.annotation.Transactional;
 import com.prathamesh.jbsolar.api.ApiException;
 import com.prathamesh.jbsolar.api.dto.DataQuery;
 import com.prathamesh.jbsolar.domain.Farmer;
+import com.prathamesh.jbsolar.domain.Invoice;
 import com.prathamesh.jbsolar.domain.Policy;
 import com.prathamesh.jbsolar.domain.PolicyPlan;
 import com.prathamesh.jbsolar.domain.Vendor;
 import com.prathamesh.jbsolar.domain.VendorAgent;
 import com.prathamesh.jbsolar.repository.FarmerRepository;
+import com.prathamesh.jbsolar.repository.InvoiceRepository;
 import com.prathamesh.jbsolar.repository.PolicyPlanRepository;
 import com.prathamesh.jbsolar.repository.PolicyRepository;
 import com.prathamesh.jbsolar.repository.VendorAgentRepository;
 import com.prathamesh.jbsolar.repository.VendorRepository;
+
+import jakarta.persistence.criteria.Predicate;
 
 @Service
 public class DataExportService {
@@ -42,14 +49,16 @@ public class DataExportService {
     private final FarmerRepository farmers;
     private final PolicyPlanRepository plans;
     private final PolicyRepository policies;
+    private final InvoiceRepository invoices;
 
     public DataExportService(VendorRepository vendors, VendorAgentRepository agents, FarmerRepository farmers,
-            PolicyPlanRepository plans, PolicyRepository policies) {
+            PolicyPlanRepository plans, PolicyRepository policies, InvoiceRepository invoices) {
         this.vendors = vendors;
         this.agents = agents;
         this.farmers = farmers;
         this.plans = plans;
         this.policies = policies;
+        this.invoices = invoices;
     }
 
     @Transactional(readOnly = true)
@@ -81,12 +90,16 @@ public class DataExportService {
                             "status".equals(query.sort()) ? "createdAt" : query.sort()));
                     writePlans(workbook, query, true);
                     writePolicies(workbook, query, true);
+                    String invoiceSort = "status".equals(query.sort()) || "updatedAt".equals(query.sort())
+                            ? "createdAt" : query.sort();
+                    writeInvoices(workbook, withSort(query, invoiceSort), true);
                 }
                 case "vendors" -> writeVendors(workbook, query, false);
                 case "agents" -> writeAgents(workbook, query, false);
                 case "farmers" -> writeFarmers(workbook, query);
                 case "policy-plans" -> writePlans(workbook, query, false);
                 case "policies" -> writePolicies(workbook, query, false);
+                case "invoices" -> writeInvoices(workbook, query, false);
                 default -> throw new ApiException(HttpStatus.BAD_REQUEST, "unsupported_export_resource",
                         "Unsupported export resource: " + requestedResource);
             }
@@ -210,6 +223,67 @@ public class DataExportService {
                         policy.getAmount(), policy.getGstAmount(), policy.getTotalAmount(),
                         policy.getPumpPowerHp(), policy.getMotorHeadMeters(), policy.getStatus(),
                         policy.getCreatedAt());
+            }
+        } while (page.hasNext());
+    }
+
+    private void writeInvoices(SXSSFWorkbook workbook, DataQuery query, boolean ignoreUnsupportedStatus) {
+        if (!ignoreUnsupportedStatus && query.status() != null && !query.status().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "status_filter_unsupported",
+                    "Status filtering is not supported for invoices");
+        }
+
+        Sheet sheet = workbook.createSheet("Invoices");
+        header(sheet, "Invoice number", "Invoice date", "Created at", "Policy number", "Policy start date",
+                "Policy end date", "Farmer code", "Farmer name", "Farmer mobile", "Plan code", "Plan",
+                "Vendor code", "Vendor", "Amount", "GST", "Total amount", "Payment number",
+                "Payment method", "Gateway", "Gateway payment ID", "Paid at");
+        int row = 1;
+        int pageNumber = 0;
+        Page<Invoice> page;
+        Pageable pageable = pageable(query,
+                Set.of("id", "invoiceNumber", "invoiceDate", "totalAmount", "createdAt"));
+        do {
+            Specification<Invoice> specification = (root, criteria, builder) -> {
+                var policy = root.join("policy");
+                List<Predicate> predicates = new ArrayList<>();
+                predicates.add(builder.isNull(policy.get("deletedAt")));
+
+                if (query.vendorId() != null) {
+                    predicates.add(builder.equal(policy.get("vendor").get("id"), query.vendorId()));
+                }
+                if (query.search() != null && !query.search().isBlank()) {
+                    String term = "%" + query.search().trim().toLowerCase(Locale.ROOT)
+                            .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+                    predicates.add(builder.or(
+                            builder.like(builder.lower(root.get("invoiceNumber")), term, '\\'),
+                            builder.like(builder.lower(policy.get("policyNumber")), term, '\\')));
+                }
+                if (query.createdFrom() != null) {
+                    predicates.add(builder.greaterThanOrEqualTo(root.get("createdAt"),
+                            query.createdFrom().atStartOfDay().toInstant(java.time.ZoneOffset.UTC)));
+                }
+                if (query.createdTo() != null) {
+                    predicates.add(builder.lessThan(root.get("createdAt"),
+                            query.createdTo().plusDays(1).atStartOfDay().toInstant(java.time.ZoneOffset.UTC)));
+                }
+                return builder.and(predicates.toArray(Predicate[]::new));
+            };
+            page = invoices.findAll(specification,
+                    PageRequest.of(pageNumber++, pageable.getPageSize(), pageable.getSort()));
+            for (Invoice invoice : page.getContent()) {
+                ensureLimit(row);
+                var policy = invoice.getPolicy();
+                var farmer = policy.getFarmer();
+                var payment = invoice.getPayment();
+                append(sheet, row++, invoice.getInvoiceNumber(), invoice.getInvoiceDate(), invoice.getCreatedAt(),
+                        policy.getPolicyNumber(), policy.getStartDate(), policy.getEndDate(),
+                        farmer.getCustomerCode(), farmer.getFullName(), farmer.getMobile(),
+                        policy.getPlan().getPlanCode(), policy.getPlan().getName(),
+                        policy.getVendor().getVendorCode(), policy.getVendor().getName(),
+                        invoice.getAmount(), invoice.getGstAmount(), invoice.getTotalAmount(),
+                        payment.getPaymentNumber(), payment.getPaymentMethod(), payment.getGateway(),
+                        payment.getGatewayPaymentId(), payment.getPaidAt());
             }
         } while (page.hasNext());
     }

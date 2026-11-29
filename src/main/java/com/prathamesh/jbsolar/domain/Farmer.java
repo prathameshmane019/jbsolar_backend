@@ -3,6 +3,7 @@ package com.prathamesh.jbsolar.domain;
 import java.time.Instant;
 import java.util.UUID;
 
+import org.hibernate.annotations.Generated;
 import org.hibernate.annotations.UuidGenerator;
 
 import jakarta.persistence.Column;
@@ -52,8 +53,9 @@ public class Farmer {
     @Column(nullable = false, updatable = false)
     private UUID id;
 
+    @Generated
     @Column(
-            name = "customer_code",
+            name = "farmer_code",
             nullable = false,
             unique = true,
             length = 50,

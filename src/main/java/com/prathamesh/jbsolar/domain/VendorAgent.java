@@ -3,6 +3,7 @@ package com.prathamesh.jbsolar.domain;
 import java.time.Instant;
 import java.util.UUID;
 
+import org.hibernate.annotations.Generated;
 import org.hibernate.annotations.UuidGenerator;
 
 import jakarta.persistence.Column;
@@ -45,6 +46,7 @@ public class VendorAgent {
     )
     private UUID id;
 
+    @Generated
     @Column(
             name = "agent_code",
             nullable = false,

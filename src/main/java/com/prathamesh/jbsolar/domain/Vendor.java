@@ -39,6 +39,7 @@ public class Vendor {
     @Column(nullable = false, updatable = false)
     private UUID id;
 
+    @Generated
     @Column(
             name = "vendor_code",
             nullable = false,
