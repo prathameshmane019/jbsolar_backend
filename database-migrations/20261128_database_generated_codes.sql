@@ -3,7 +3,7 @@ BEGIN;
 CREATE SEQUENCE IF NOT EXISTS vendor_code_seq START WITH 1 INCREMENT BY 1 NO CYCLE;
 CREATE SEQUENCE IF NOT EXISTS agent_code_seq START WITH 1 INCREMENT BY 1 NO CYCLE;
 CREATE SEQUENCE IF NOT EXISTS plan_code_seq START WITH 1 INCREMENT BY 1 NO CYCLE;
-CREATE SEQUENCE IF NOT EXISTS farmer_code_seq START WITH 1 INCREMENT BY 1 NO CYCLE;
+CREATE SEQUENCE IF NOT EXISTS customer_code_seq START WITH 1 INCREMENT BY 1 NO CYCLE;
 CREATE SEQUENCE IF NOT EXISTS policy_number_seq START WITH 1 INCREMENT BY 1 NO CYCLE;
 CREATE SEQUENCE IF NOT EXISTS payment_number_seq START WITH 1 INCREMENT BY 1 NO CYCLE;
 CREATE SEQUENCE IF NOT EXISTS invoice_number_seq START WITH 1 INCREMENT BY 1 NO CYCLE;
@@ -27,10 +27,25 @@ BEGIN
     ) INTO has_farmer_code;
 
     IF has_customer_code AND has_farmer_code THEN
-        RAISE EXCEPTION 'Both farmers.customer_code and farmers.farmer_code exist; reconcile them before applying this migration';
-    ELSIF has_customer_code THEN
-        ALTER TABLE farmers RENAME COLUMN customer_code TO farmer_code;
-    ELSIF NOT has_farmer_code THEN
+        IF EXISTS (
+            SELECT 1
+            FROM farmers
+            WHERE customer_code IS NOT NULL
+              AND farmer_code IS NOT NULL
+              AND customer_code <> farmer_code
+        ) THEN
+            RAISE EXCEPTION 'farmers.customer_code and farmers.farmer_code contain conflicting values; reconcile them before applying this migration';
+        END IF;
+
+        UPDATE farmers
+        SET customer_code = farmer_code
+        WHERE customer_code IS NULL
+          AND farmer_code IS NOT NULL;
+
+        ALTER TABLE farmers DROP COLUMN farmer_code;
+    ELSIF has_farmer_code THEN
+        ALTER TABLE farmers RENAME COLUMN farmer_code TO customer_code;
+    ELSIF NOT has_customer_code THEN
         RAISE EXCEPTION 'Neither farmers.customer_code nor farmers.farmer_code exists';
     END IF;
 END
@@ -64,11 +79,11 @@ SELECT setval(
     false
 );
 SELECT setval(
-    'farmer_code_seq',
+    'customer_code_seq',
     GREATEST(
-        COALESCE((SELECT MAX(regexp_replace(farmer_code, '^FM-[0-9]{4}-', '')::bigint)
-                  FROM farmers WHERE farmer_code ~ '^FM-[0-9]{4}-[0-9]+$'), 0),
-        (SELECT CASE WHEN is_called THEN last_value ELSE last_value - 1 END FROM farmer_code_seq)
+        COALESCE((SELECT MAX(regexp_replace(customer_code, '^FM-[0-9]{4}-', '')::bigint)
+                  FROM farmers WHERE customer_code ~ '^FM-[0-9]{4}-[0-9]+$'), 0),
+        (SELECT CASE WHEN is_called THEN last_value ELSE last_value - 1 END FROM customer_code_seq)
     ) + 1,
     false
 );
@@ -106,8 +121,8 @@ ALTER TABLE vendor_agents ALTER COLUMN agent_code
     SET DEFAULT 'AGT-' || lpad(nextval('agent_code_seq')::text, 4, '0');
 ALTER TABLE policy_plans ALTER COLUMN plan_code
     SET DEFAULT 'PLN-' || lpad(nextval('plan_code_seq')::text, 4, '0');
-ALTER TABLE farmers ALTER COLUMN farmer_code
-    SET DEFAULT 'FM-' || to_char(CURRENT_DATE, 'YYYY') || '-' || lpad(nextval('farmer_code_seq')::text, 6, '0');
+ALTER TABLE farmers ALTER COLUMN customer_code
+    SET DEFAULT 'FM-' || to_char(CURRENT_DATE, 'YYYY') || '-' || lpad(nextval('customer_code_seq')::text, 6, '0');
 ALTER TABLE policies ALTER COLUMN policy_number
     SET DEFAULT 'PLC-' || to_char(CURRENT_DATE, 'YYYY') || '-' || lpad(nextval('policy_number_seq')::text, 6, '0');
 ALTER TABLE payments ALTER COLUMN payment_number
