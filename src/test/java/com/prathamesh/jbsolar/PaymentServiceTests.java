@@ -25,7 +25,9 @@ import com.phonepe.sdk.pg.common.models.response.OrderStatusResponse;
 import com.phonepe.sdk.pg.payments.v2.StandardCheckoutClient;
 import com.phonepe.sdk.pg.payments.v2.models.request.CreateSdkOrderRequest;
 import com.phonepe.sdk.pg.payments.v2.models.response.CreateSdkOrderResponse;
+import com.prathamesh.jbsolar.api.dto.InvoiceResponse;
 import com.prathamesh.jbsolar.api.dto.PaymentResponse;
+import com.prathamesh.jbsolar.api.dto.PaymentStatusInvoiceResponse;
 import com.prathamesh.jbsolar.api.dto.DataQuery;
 import com.prathamesh.jbsolar.api.dto.PageResponse;
 import com.prathamesh.jbsolar.api.dto.PhonePeOrderResponse;
@@ -145,7 +147,7 @@ class PaymentServiceTests {
         when(payments.findFirstByPolicyIdAndGatewayAndStatusOrderByCreatedAtDesc(
                 policyId, "PHONEPE", PaymentStatus.PENDING)).thenReturn(Optional.of(pendingPayment));
         CreateSdkOrderResponse phonePeOrder = new CreateSdkOrderResponse();
-        phonePeOrder.setOrderId(pendingPayment.getGatewayOrderId());
+        phonePeOrder.setOrderId("OMO2607251627593576260999");
         phonePeOrder.setToken("refreshed-checkout-token");
         when(phonePeClient.createSdkOrder(any(CreateSdkOrderRequest.class))).thenReturn(phonePeOrder);
         when(payments.saveAndFlush(pendingPayment)).thenReturn(pendingPayment);
@@ -158,7 +160,8 @@ class PaymentServiceTests {
         PhonePeOrderResponse response = service.createPhonePeOrder(policyId, principal);
 
         assertEquals(pendingPayment.getPaymentNumber(), response.paymentNumber());
-        assertEquals(pendingPayment.getGatewayOrderId(), response.orderId());
+        assertEquals("OMO2607251627593576260999", response.orderId());
+        assertEquals("OMO2607251627593576260999", pendingPayment.getGatewayOrderId());
         assertEquals("refreshed-checkout-token", response.token());
         assertEquals("refreshed-checkout-token", pendingPayment.getCheckoutToken());
         verify(payments).saveAndFlush(pendingPayment);
@@ -265,12 +268,14 @@ class PaymentServiceTests {
         UserPrincipal principal = new UserPrincipal(UUID.randomUUID(), null, vendorId,
                 "+919000000000", UserRole.ADMIN);
 
-        PaymentResponse response = service.syncPhonePeStatus("PAY-2026-000001", principal);
+        InvoiceResponse invoice = mock(InvoiceResponse.class);
+        when(invoices.getForPolicy(policyId, principal)).thenReturn(invoice);
+
+        PaymentStatusInvoiceResponse response =
+                service.syncPhonePeStatusWithInvoice("PAY-2026-000001", principal);
 
         assertEquals(PaymentStatus.SUCCESS, response.status());
-        assertEquals("PAY-2026-000001", response.paymentNumber());
-        assertEquals("PLC-2026-000001", response.policyNumber());
-        assertEquals("OMO2607251627593576260751", response.gatewayOrderId());
+        assertEquals(invoice, response.invoice());
         assertEquals(PolicyStatus.ACTIVE, policy.getStatus());
         verify(invoices).createForPayment(policy, payment);
         verify(payments).saveAndFlush(payment);

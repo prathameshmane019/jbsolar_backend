@@ -127,7 +127,8 @@ public class InvoiceService {
                 plan.getName(), plan.getPlanCode(), plan.getDurationMonths(),
                 farmer.getFullName(), farmer.getCustomerCode(), farmer.getMobile(), farmerAddress,
                 vendor.getName(), vendor.getVendorCode(), vendor.getMobile(), vendor.getEmail(),
-                payment.getPaymentNumber(), payment.getPaymentMethod(), payment.getGateway());
+                payment.getPaymentNumber(), payment.getStatus(), payment.getPaymentMethod(), payment.getGateway(),
+                payment.getGatewayOrderId(), payment.getGatewayPaymentId(), policy.getPurchasedAt());
     }
 
     private boolean canAccess(UUID vendorId, UserPrincipal principal) {

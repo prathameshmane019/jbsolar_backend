@@ -27,8 +27,10 @@ import com.phonepe.sdk.pg.payments.v2.models.request.CreateSdkOrderRequest;
 import com.phonepe.sdk.pg.payments.v2.models.response.CreateSdkOrderResponse;
 import com.prathamesh.jbsolar.api.ApiException;
 import com.prathamesh.jbsolar.api.dto.DataQuery;
+import com.prathamesh.jbsolar.api.dto.InvoiceResponse;
 import com.prathamesh.jbsolar.api.dto.PageResponse;
 import com.prathamesh.jbsolar.api.dto.PaymentResponse;
+import com.prathamesh.jbsolar.api.dto.PaymentStatusInvoiceResponse;
 import com.prathamesh.jbsolar.api.dto.PhonePeOrderResponse;
 import com.prathamesh.jbsolar.domain.Payment;
 import com.prathamesh.jbsolar.domain.PaymentStatus;
@@ -94,11 +96,6 @@ public class PaymentService {
                 if (!isValidOrderResponse(response)) {
                     throw phonePeUnavailable();
                 }
-                if (!isBlank(payment.getGatewayOrderId())
-                        && !payment.getGatewayOrderId().equals(response.getOrderId())) {
-                    throw new ApiException(HttpStatus.CONFLICT, "payment_order_mismatch",
-                            "PhonePe returned a different order for this pending payment");
-                }
                 payment.setGatewayOrderId(response.getOrderId());
                 payment.setCheckoutToken(response.getToken());
                 payments.saveAndFlush(payment);
@@ -126,6 +123,19 @@ public class PaymentService {
     }
 
     public PaymentResponse syncPhonePeStatus(String paymentNumber, UserPrincipal principal) {
+        return toPaymentResponse(syncPhonePePayment(paymentNumber, principal));
+    }
+
+    public PaymentStatusInvoiceResponse syncPhonePeStatusWithInvoice(
+            String paymentNumber, UserPrincipal principal) {
+        Payment payment = syncPhonePePayment(paymentNumber, principal);
+        InvoiceResponse invoice = payment.getStatus() == PaymentStatus.SUCCESS
+                ? invoices.getForPolicy(payment.getPolicy().getId(), principal)
+                : null;
+        return new PaymentStatusInvoiceResponse(payment.getStatus(), invoice);
+    }
+
+    private Payment syncPhonePePayment(String paymentNumber, UserPrincipal principal) {
         Payment payment = payments.findByPaymentNumber(paymentNumber).orElseThrow(this::paymentNotFound);
         requirePhonePePayment(payment);
         Policy policy = policies.findByIdForUpdate(payment.getPolicy().getId())
@@ -133,7 +143,7 @@ public class PaymentService {
                 .orElseThrow(this::policyNotFound);
         Payment lockedPayment = payments.findByPaymentNumberForUpdate(paymentNumber)
                 .orElseThrow(this::paymentNotFound);
-        return toPaymentResponse(syncStatus(lockedPayment, policy));
+        return syncStatus(lockedPayment, policy);
     }
 
     @Transactional(readOnly = true)

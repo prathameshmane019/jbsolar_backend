@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.prathamesh.jbsolar.api.dto.DataQuery;
 import com.prathamesh.jbsolar.api.dto.PageResponse;
 import com.prathamesh.jbsolar.api.dto.PaymentResponse;
+import com.prathamesh.jbsolar.api.dto.PaymentStatusInvoiceResponse;
 import com.prathamesh.jbsolar.api.dto.PhonePeOrderResponse;
 import com.prathamesh.jbsolar.security.UserPrincipal;
 import com.prathamesh.jbsolar.service.PaymentService;
@@ -48,6 +49,12 @@ public class PaymentController {
     public PaymentResponse getPaymentStatus(@PathVariable String paymentNumber,
             @AuthenticationPrincipal UserPrincipal principal) {
         return payments.syncPhonePeStatus(paymentNumber, principal);
+    }
+
+    @GetMapping("/payments/{paymentNumber}/status-with-invoice")
+    public PaymentStatusInvoiceResponse getPaymentStatusWithInvoice(@PathVariable String paymentNumber,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return payments.syncPhonePeStatusWithInvoice(paymentNumber, principal);
     }
 
 }
