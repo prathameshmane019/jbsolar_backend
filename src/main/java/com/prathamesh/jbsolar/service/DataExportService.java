@@ -236,8 +236,7 @@ public class DataExportService {
         Sheet sheet = workbook.createSheet("Invoices");
         header(sheet, "Invoice number", "Invoice date", "Created at", "Policy number", "Policy start date",
                 "Policy end date", "Farmer code", "Farmer name", "Farmer mobile", "Plan code", "Plan",
-                "Vendor code", "Vendor", "Amount", "GST", "Total amount", "Payment number",
-                "Payment method", "Gateway", "Gateway payment ID");
+                "Vendor code", "Vendor", "Amount", "GST", "Total amount");
         int row = 1;
         int pageNumber = 0;
         Page<Invoice> page;
@@ -275,15 +274,12 @@ public class DataExportService {
                 ensureLimit(row);
                 var policy = invoice.getPolicy();
                 var farmer = policy.getFarmer();
-                var payment = invoice.getPayment();
                 append(sheet, row++, invoice.getInvoiceNumber(), invoice.getInvoiceDate(), invoice.getCreatedAt(),
                         policy.getPolicyNumber(), policy.getStartDate(), policy.getEndDate(),
                         farmer.getCustomerCode(), farmer.getFullName(), farmer.getMobile(),
                         policy.getPlan().getPlanCode(), policy.getPlan().getName(),
                         policy.getVendor().getVendorCode(), policy.getVendor().getName(),
-                        invoice.getAmount(), invoice.getGstAmount(), invoice.getTotalAmount(),
-                        payment.getPaymentNumber(), payment.getPaymentMethod(), payment.getGateway(),
-                        payment.getGatewayPaymentId());
+                        invoice.getAmount(), invoice.getGstAmount(), invoice.getTotalAmount());
             }
         } while (page.hasNext());
     }

@@ -186,7 +186,8 @@ CREATE TABLE payments (
                                                                    DEFAULT 'PAY-' || to_char(CURRENT_DATE, 'YYYY') || '-' || lpad(nextval('payment_number_seq')::text, 6, '0'),
                           policy_id          UUID NOT NULL REFERENCES policies(id),
                           gateway            VARCHAR(50)  NOT NULL,
-                          gateway_order_id   VARCHAR(150) NOT NULL,
+                          merchant_order_id  VARCHAR(150) NOT NULL,
+                          gateway_order_id   VARCHAR(150) NULL,
                           gateway_payment_id VARCHAR(150) NULL,
                           amount             NUMERIC(12,2) NOT NULL CHECK (amount > 0),
                           payment_method     VARCHAR(50)  NULL,
@@ -196,7 +197,9 @@ CREATE TABLE payments (
                           updated_at         TIMESTAMP(0) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX payments_policy_status_index ON payments (policy_id, status);
-CREATE UNIQUE INDEX payments_gateway_order_unique ON payments (gateway, gateway_order_id);
+CREATE UNIQUE INDEX payments_merchant_order_unique ON payments (gateway, merchant_order_id);
+CREATE UNIQUE INDEX payments_gateway_order_unique ON payments (gateway, gateway_order_id)
+    WHERE gateway_order_id IS NOT NULL;
 CREATE UNIQUE INDEX payments_gateway_payment_unique ON payments (gateway, gateway_payment_id)
     WHERE gateway_payment_id IS NOT NULL;
 

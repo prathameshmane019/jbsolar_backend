@@ -2,8 +2,14 @@ package com.prathamesh.jbsolar.service;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
+import org.springframework.data.jpa.domain.Specification;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,6 +26,8 @@ import com.phonepe.sdk.pg.payments.v2.StandardCheckoutClient;
 import com.phonepe.sdk.pg.payments.v2.models.request.CreateSdkOrderRequest;
 import com.phonepe.sdk.pg.payments.v2.models.response.CreateSdkOrderResponse;
 import com.prathamesh.jbsolar.api.ApiException;
+import com.prathamesh.jbsolar.api.dto.DataQuery;
+import com.prathamesh.jbsolar.api.dto.PageResponse;
 import com.prathamesh.jbsolar.api.dto.PaymentResponse;
 import com.prathamesh.jbsolar.api.dto.PhonePeOrderResponse;
 import com.prathamesh.jbsolar.domain.Payment;
@@ -30,6 +38,8 @@ import com.prathamesh.jbsolar.domain.UserRole;
 import com.prathamesh.jbsolar.repository.PaymentRepository;
 import com.prathamesh.jbsolar.repository.PolicyRepository;
 import com.prathamesh.jbsolar.security.UserPrincipal;
+
+import jakarta.persistence.criteria.Predicate;
 
 @Service
 @Transactional
@@ -97,22 +107,84 @@ public class PaymentService {
         Payment payment = new Payment();
         payment.setPolicy(policy);
         payment.setGateway("PHONEPE");
-        payment.setGatewayOrderId(merchantOrderId);
+        payment.setMerchantOrderId(merchantOrderId);
+        payment.setGatewayOrderId(response.getOrderId());
         payment.setAmount(policy.getTotalAmount());
         payment.setStatus(PaymentStatus.PENDING);
-        payments.save(payment);
+        payments.saveAndFlush(payment);
 
-        return new PhonePeOrderResponse(payment.getId(), merchantId, response.getOrderId(), response.getToken());
+        return new PhonePeOrderResponse(payment.getPaymentNumber(), merchantId, response.getOrderId(),
+                response.getToken());
     }
 
-    public PaymentResponse syncPhonePeStatus(UUID paymentId, UserPrincipal principal) {
-        Payment payment = payments.findById(paymentId).orElseThrow(this::paymentNotFound);
+    public PaymentResponse syncPhonePeStatus(String paymentNumber, UserPrincipal principal) {
+        Payment payment = payments.findByPaymentNumber(paymentNumber).orElseThrow(this::paymentNotFound);
         requirePhonePePayment(payment);
         Policy policy = policies.findByIdForUpdate(payment.getPolicy().getId())
                 .filter(row -> row.getDeletedAt() == null && canAccess(row.getVendor().getId(), principal))
                 .orElseThrow(this::policyNotFound);
-        Payment lockedPayment = payments.findByIdForUpdate(paymentId).orElseThrow(this::paymentNotFound);
+        Payment lockedPayment = payments.findByPaymentNumberForUpdate(paymentNumber)
+                .orElseThrow(this::paymentNotFound);
         return toPaymentResponse(syncStatus(lockedPayment, policy));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<PaymentResponse> search(DataQuery query, UserPrincipal principal) {
+        if (query.createdFrom() != null && query.createdTo() != null
+                && query.createdFrom().isAfter(query.createdTo())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_date_range",
+                    "createdFrom must be on or before createdTo");
+        }
+
+        UUID vendorId = principal.role() == UserRole.ADMIN ? query.vendorId() : principal.vendorId();
+        Specification<Payment> specification = (root, criteria, builder) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            var policy = root.join("policy");
+
+            if (query.search() != null && !query.search().isBlank()) {
+                var farmer = policy.join("farmer");
+                var vendor = policy.join("vendor");
+                String term = "%" + query.search().trim().toLowerCase(Locale.ROOT)
+                        .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+                predicates.add(builder.or(
+                        builder.like(builder.lower(root.get("paymentNumber")), term, '\\'),
+                        builder.like(builder.lower(root.get("gateway")), term, '\\'),
+                        builder.like(builder.lower(root.get("gatewayOrderId")), term, '\\'),
+                        builder.like(builder.lower(root.get("gatewayPaymentId")), term, '\\'),
+                        builder.like(builder.lower(root.get("paymentMethod")), term, '\\'),
+                        builder.like(builder.lower(policy.get("policyNumber")), term, '\\'),
+                        builder.like(builder.lower(farmer.get("fullName")), term, '\\'),
+                        builder.like(builder.lower(farmer.get("customerCode")), term, '\\'),
+                        builder.like(builder.lower(vendor.get("name")), term, '\\'),
+                        builder.like(builder.lower(vendor.get("vendorCode")), term, '\\')));
+            }
+            if (query.status() != null && !query.status().isBlank()) {
+                PaymentStatus status;
+                try {
+                    status = PaymentStatus.valueOf(query.status().trim().toUpperCase(Locale.ROOT));
+                } catch (IllegalArgumentException exception) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_status",
+                            "Unsupported payment status: " + query.status());
+                }
+                predicates.add(builder.equal(root.get("status"), status));
+            }
+            if (query.createdFrom() != null) {
+                predicates.add(builder.greaterThanOrEqualTo(root.get("createdAt"),
+                        query.createdFrom().atStartOfDay().toInstant(ZoneOffset.UTC)));
+            }
+            if (query.createdTo() != null) {
+                predicates.add(builder.lessThan(root.get("createdAt"),
+                        query.createdTo().plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)));
+            }
+            if (vendorId != null) {
+                predicates.add(builder.equal(policy.get("vendor").get("id"), vendorId));
+            }
+            return builder.and(predicates.toArray(Predicate[]::new));
+        };
+        var page = payments.findAll(specification,
+                DataQuerySupport.pageable(query,
+                        Set.of("paymentNumber", "gateway", "amount", "status", "createdAt", "updatedAt")));
+        return PageResponse.from(page.map(this::toPaymentResponse));
     }
 
     public void handlePhonePeWebhook(String authorization, String body) throws PhonePeException {
@@ -126,7 +198,7 @@ public class PaymentService {
         if (isBlank(merchantOrderId)) {
             return;
         }
-        payments.findByGatewayOrderId(merchantOrderId)
+        payments.findByMerchantOrderId(merchantOrderId)
                 .filter(payment -> "PHONEPE".equals(payment.getGateway()))
                 .ifPresent(payment -> {
                     Policy policy = policies.findByIdForUpdate(payment.getPolicy().getId())
@@ -144,7 +216,7 @@ public class PaymentService {
 
         OrderStatusResponse status;
         try {
-            status = phonePeClient.getOrderStatus(payment.getGatewayOrderId());
+            status = phonePeClient.getOrderStatus(payment.getMerchantOrderId());
         } catch (PhonePeException exception) {
             throw phonePeUnavailable();
         }
@@ -153,9 +225,18 @@ public class PaymentService {
         }
 
         logger.info("PhonePe order status for payment {} is {}", payment.getId(), status.getState());
+        boolean gatewayOrderIdWasMissing = isBlank(payment.getGatewayOrderId());
+        if (!isBlank(status.getOrderId())) {
+            if (!isBlank(payment.getGatewayOrderId())
+                    && !payment.getGatewayOrderId().equals(status.getOrderId())) {
+                throw new ApiException(HttpStatus.CONFLICT, "payment_order_mismatch",
+                        "PhonePe order details do not match the payment");
+            }
+            payment.setGatewayOrderId(status.getOrderId());
+        }
         if (isCompleted(status.getState())) {
             if ((!isBlank(status.getMerchantOrderId())
-                    && !payment.getGatewayOrderId().equals(status.getMerchantOrderId()))
+                    && !payment.getMerchantOrderId().equals(status.getMerchantOrderId()))
                     || status.getAmount() != toPaise(payment.getAmount())) {
                 throw new ApiException(HttpStatus.CONFLICT, "payment_amount_mismatch",
                         "PhonePe order details do not match the policy payment");
@@ -164,6 +245,9 @@ public class PaymentService {
             return payments.saveAndFlush(payment);
         } else if (isState(status.getState(), "FAILED")) {
             payment.setStatus(PaymentStatus.FAILED);
+            return payments.saveAndFlush(payment);
+        }
+        if (gatewayOrderIdWasMissing && !isBlank(status.getOrderId())) {
             return payments.saveAndFlush(payment);
         }
         return payment;
@@ -236,9 +320,10 @@ public class PaymentService {
     }
 
     private PaymentResponse toPaymentResponse(Payment payment) {
-        return new PaymentResponse(payment.getId(), payment.getPaymentNumber(), payment.getPolicy().getId(),
-                payment.getGateway(), payment.getGatewayOrderId(), payment.getAmount(), payment.getStatus(),
-                invoices.findIdByPolicyId(payment.getPolicy().getId()));
+        return new PaymentResponse(payment.getPaymentNumber(), payment.getPolicy().getPolicyNumber(),
+                payment.getGateway(), payment.getGatewayOrderId(), payment.getGatewayPaymentId(),
+                payment.getPaymentMethod(),
+                payment.getAmount(), payment.getStatus(), payment.getCreatedAt(), payment.getUpdatedAt());
     }
 
     private ApiException phonePeUnavailable() {

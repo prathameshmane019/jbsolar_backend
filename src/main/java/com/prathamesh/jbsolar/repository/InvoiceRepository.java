@@ -13,8 +13,9 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import com.prathamesh.jbsolar.domain.Invoice;
 
 public interface InvoiceRepository extends JpaRepository<Invoice, UUID>, JpaSpecificationExecutor<Invoice> {
+    Optional<Invoice> findByInvoiceNumber(String invoiceNumber);
+    Optional<Invoice> findByInvoiceNumberAndPolicyVendorId(String invoiceNumber, UUID vendorId);
     Optional<Invoice> findByPolicyId(UUID policyId);
-    Optional<Invoice> findByIdAndPolicyVendorId(UUID id, UUID vendorId);
 
     // Loads everything the invoice screen needs in one query instead of one query per row.
     @Override

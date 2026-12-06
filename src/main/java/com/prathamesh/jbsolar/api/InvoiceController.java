@@ -17,7 +17,7 @@ import com.prathamesh.jbsolar.security.UserPrincipal;
 import com.prathamesh.jbsolar.service.InvoiceService;
 
 @RestController
-@RequestMapping("/api/v1/invoices")
+@RequestMapping("/api/v1")
 @PreAuthorize("hasAnyRole('ADMIN', 'VENDOR_AGENT')")
 public class InvoiceController {
     private final InvoiceService invoices;
@@ -26,15 +26,21 @@ public class InvoiceController {
         this.invoices = invoices;
     }
 
-    @GetMapping
+    @GetMapping("/invoices")
     public PageResponse<InvoiceResponse> list(@ModelAttribute DataQuery query,
             @AuthenticationPrincipal UserPrincipal principal) {
         return invoices.search(query, principal);
     }
 
-    @GetMapping("/{invoiceId}")
-    public InvoiceResponse get(@PathVariable UUID invoiceId,
+    @GetMapping("/invoices/{invoiceNumber}")
+    public InvoiceResponse get(@PathVariable String invoiceNumber,
             @AuthenticationPrincipal UserPrincipal principal) {
-        return invoices.get(invoiceId, principal);
+        return invoices.get(invoiceNumber, principal);
+    }
+
+    @GetMapping("/policies/{policyId}/invoice")
+    public InvoiceResponse getForPolicy(@PathVariable UUID policyId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return invoices.getForPolicy(policyId, principal);
     }
 }

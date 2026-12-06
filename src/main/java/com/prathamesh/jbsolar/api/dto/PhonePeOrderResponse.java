@@ -1,6 +1,4 @@
 package com.prathamesh.jbsolar.api.dto;
 
-import java.util.UUID;
-
-public record PhonePeOrderResponse(UUID paymentId, String merchantId, String orderId, String token) {
+public record PhonePeOrderResponse(String paymentNumber, String merchantId, String orderId, String token) {
 }

@@ -19,7 +19,7 @@ public interface FarmerRepository extends JpaRepository<Farmer, UUID>, JpaSpecif
     Page<Farmer> findAll(Specification<Farmer> specification, Pageable pageable);
 
     boolean existsByMobile(String mobile);
-    boolean existsByAadhaarHash(String aadhaarHash);
+    Optional<Farmer> findByAadhaarHash(String aadhaarHash);
     boolean existsByAadhaarHashAndIdNot(String aadhaarHash, UUID id);
     List<Farmer> findAllByCreatedByVendorId(UUID vendorId);
     List<Farmer> findAllByDeletedAtIsNotNull();

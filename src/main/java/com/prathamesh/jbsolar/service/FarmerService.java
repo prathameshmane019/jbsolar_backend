@@ -2,6 +2,7 @@ package com.prathamesh.jbsolar.service;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.Set;
 
@@ -48,7 +49,12 @@ public class FarmerService {
 
     public FarmerResponse create(FarmerRequest request, UserPrincipal principal) {
         String aadhaarHash = hashAadhaar(request.aadhaarNumber());
-        if (farmers.existsByAadhaarHash(aadhaarHash)) {
+        var existingFarmer = farmers.findByAadhaarHash(aadhaarHash);
+        if (existingFarmer.isPresent()) {
+            Farmer farmer = existingFarmer.get();
+            if (farmer.getDeletedAt() == null && hasSameDetails(farmer, request)) {
+                return toResponse(farmer);
+            }
             throw new ApiException(HttpStatus.CONFLICT, "aadhaar_already_registered",
                     "A farmer with this Aadhaar number is already registered");
         }
@@ -144,6 +150,15 @@ public class FarmerService {
         return new FarmerResponse(farmer.getId(), farmer.getCustomerCode(), farmer.getFullName(), farmer.getMobile(),
                 farmer.getAddress(), farmer.getDistrict(), farmer.getTaluka(), farmer.getVillage(),
                 farmer.getCreatedBy() == null ? null : farmer.getCreatedBy().getId(), farmer.getCreatedAt());
+    }
+
+    private boolean hasSameDetails(Farmer farmer, FarmerRequest request) {
+        return Objects.equals(farmer.getFullName(), request.fullName().trim())
+                && Objects.equals(farmer.getMobile(), request.mobile().trim())
+                && Objects.equals(farmer.getAddress(), request.address())
+                && Objects.equals(farmer.getDistrict(), request.district())
+                && Objects.equals(farmer.getTaluka(), request.taluka())
+                && Objects.equals(farmer.getVillage(), request.village());
     }
 
     private String hashAadhaar(String aadhaarNumber) {

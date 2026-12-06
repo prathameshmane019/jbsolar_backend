@@ -48,15 +48,10 @@ public class InvoiceService {
     }
 
     @Transactional(readOnly = true)
-    public UUID findIdByPolicyId(UUID policyId) {
-        return invoices.findByPolicyId(policyId).map(Invoice::getId).orElse(null);
-    }
-
-    @Transactional(readOnly = true)
-    public InvoiceResponse get(UUID invoiceId, UserPrincipal principal) {
+    public InvoiceResponse get(String invoiceNumber, UserPrincipal principal) {
         var invoice = principal.role() == UserRole.ADMIN
-                ? invoices.findById(invoiceId)
-                : invoices.findByIdAndPolicyVendorId(invoiceId, principal.vendorId());
+                ? invoices.findByInvoiceNumber(invoiceNumber)
+                : invoices.findByInvoiceNumberAndPolicyVendorId(invoiceNumber, principal.vendorId());
         return invoice.map(this::toResponse).orElseThrow(this::invoiceNotFound);
     }
 
@@ -125,15 +120,14 @@ public class InvoiceService {
                 farmer.getTaluka(), farmer.getDistrict())
                 .filter(value -> value != null && !value.isBlank())
                 .collect(java.util.stream.Collectors.joining(", "));
-        return new InvoiceResponse(invoice.getId(), invoice.getInvoiceNumber(), policy.getId(),
-                policy.getPolicyNumber(), payment.getId(), invoice.getInvoiceDate(),
-                invoice.getAmount(), invoice.getGstAmount(), invoice.getTotalAmount(), invoice.getCreatedAt(),
+        return new InvoiceResponse(invoice.getInvoiceNumber(), invoice.getInvoiceDate(), invoice.getCreatedAt(),
+                invoice.getAmount(), invoice.getGstAmount(), invoice.getTotalAmount(), plan.getGstPercentage(),
+                policy.getPolicyNumber(),
                 policy.getStartDate(), policy.getEndDate(), policy.getPumpPowerHp(), policy.getMotorHeadMeters(),
-                plan.getName(), plan.getPlanCode(), plan.getDurationMonths(), plan.getGstPercentage(),
+                plan.getName(), plan.getPlanCode(), plan.getDurationMonths(),
                 farmer.getFullName(), farmer.getCustomerCode(), farmer.getMobile(), farmerAddress,
                 vendor.getName(), vendor.getVendorCode(), vendor.getMobile(), vendor.getEmail(),
-                payment.getPaymentNumber(), payment.getPaymentMethod(), payment.getGateway(),
-                payment.getGatewayPaymentId());
+                payment.getPaymentNumber(), payment.getPaymentMethod(), payment.getGateway());
     }
 
     private boolean canAccess(UUID vendorId, UserPrincipal principal) {

@@ -46,7 +46,10 @@ public class Payment {
     @Column(nullable = false, length = 50)
     private String gateway;
 
-    @Column(name = "gateway_order_id", nullable = false, unique = true, length = 150)
+    @Column(name = "merchant_order_id", nullable = false, length = 150)
+    private String merchantOrderId;
+
+    @Column(name = "gateway_order_id", length = 150)
     private String gatewayOrderId;
 
     @Column(name = "gateway_payment_id", unique = true, length = 150)
