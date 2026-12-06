@@ -29,8 +29,8 @@ public class ApiRequestLoggingFilter extends OncePerRequestFilter {
     private static final Logger logger = LoggerFactory.getLogger(ApiRequestLoggingFilter.class);
     private static final int MAX_BODY_BYTES = 8192;
     private static final Pattern SENSITIVE_FIELD = Pattern.compile(
-            ".*(password|secret|token|authorization|aadhaar|mobile|phone|email|address|"
-                    + "fullname|firstname|lastname|username|customername|merchantid|clientid|"
+            ".*(password|secret|token|authorization|aadhaar|mobile|phone|email|address|name|"
+                    + "url|uri|signature|credential|accesskey|filename|merchantid|clientid|"
                     + "village|district|taluka|accountnumber|cardnumber|cvv|otp|pin).*",
             Pattern.CASE_INSENSITIVE);
 

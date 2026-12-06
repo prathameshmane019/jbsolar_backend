@@ -8,6 +8,8 @@ Requirements: Java 21+ and PostgreSQL. Create a database named `jbsolar`, then s
 
 For an existing database, apply [`database-migrations/20261128_database_generated_codes.sql`](./database-migrations/20261128_database_generated_codes.sql) once before using this version. It aligns the code columns—including `farmers.customer_code`—and their database defaults with [`database.sql`](./database.sql); Hibernate's `update` mode does not add these defaults. If both `customer_code` and `farmer_code` contain different non-null values, the migration stops so those values can be reconciled before retrying.
 
+For existing databases, apply [`database-migrations/20261206_store_phonepe_checkout_token.sql`](./database-migrations/20261206_store_phonepe_checkout_token.sql) to support retrying a pending PhonePe checkout without creating another payment.
+
 - `DB_URL` — defaults to `jdbc:postgresql://localhost:5432/jbsolar`
 - `DB_HOST`, `DB_PORT`, and `DB_NAME` — alternatively configure the PostgreSQL host, port, and database name separately; `DB_URL` takes precedence when set
 - `DB_USERNAME` and `DB_PASSWORD` — default to `postgres` / `postgres`

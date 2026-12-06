@@ -1,5 +1,6 @@
 package com.prathamesh.jbsolar.security;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -11,15 +12,20 @@ class ApiRequestLoggingFilterTests {
 
         String result = filter.formatJsonBody(
                 """
-                {"fullName":"Farmer Name","aadhaarNumber":"234567890123","password":"secret",
-                 "checkoutToken":"checkout-secret","amount":2360,"status":"PENDING"}
+                {"farmerName":"Farmer Name","agentName":"Agent Name","aadhaarNumber":"234567890123",
+                 "password":"secret","checkoutToken":"checkout-secret",
+                 "viewUrl":"https://storage.example/file?X-Amz-Signature=signature",
+                 "amount":2360,"status":"PENDING"}
                 """.getBytes(java.nio.charset.StandardCharsets.UTF_8),
                 "application/json", false);
 
-        assertTrue(result.contains("\"fullName\":\"[REDACTED]\""));
+        assertTrue(result.contains("\"farmerName\":\"[REDACTED]\""));
+        assertTrue(result.contains("\"agentName\":\"[REDACTED]\""));
         assertTrue(result.contains("\"aadhaarNumber\":\"[REDACTED]\""));
         assertTrue(result.contains("\"password\":\"[REDACTED]\""));
         assertTrue(result.contains("\"checkoutToken\":\"[REDACTED]\""));
+        assertTrue(result.contains("\"viewUrl\":\"[REDACTED]\""));
+        assertFalse(result.contains("storage.example"));
         assertTrue(result.contains("\"amount\":2360"));
         assertTrue(result.contains("\"status\":\"PENDING\""));
     }

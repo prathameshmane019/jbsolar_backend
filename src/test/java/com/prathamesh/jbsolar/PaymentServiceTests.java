@@ -3,6 +3,7 @@ package com.prathamesh.jbsolar;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -85,6 +86,82 @@ class PaymentServiceTests {
         verify(payments).saveAndFlush(savedPayment.capture());
         assertEquals("OMO2607251627593576260751", savedPayment.getValue().getGatewayOrderId());
         assertEquals("PHONEPE", savedPayment.getValue().getGateway());
+        assertEquals("checkout-token", savedPayment.getValue().getCheckoutToken());
+    }
+
+    @Test
+    void reusesExistingPendingPhonePeOrderAndToken() {
+        UUID policyId = UUID.randomUUID();
+        UUID vendorId = UUID.randomUUID();
+        PolicyRepository policies = mock(PolicyRepository.class);
+        PaymentRepository payments = mock(PaymentRepository.class);
+        StandardCheckoutClient phonePeClient = mock(StandardCheckoutClient.class);
+
+        Vendor vendor = new Vendor();
+        vendor.setId(vendorId);
+        Policy policy = new Policy();
+        policy.setId(policyId);
+        policy.setVendor(vendor);
+        policy.setStatus(PolicyStatus.PENDING);
+        policy.setTotalAmount(new BigDecimal("100.00"));
+        when(policies.findByIdForUpdate(policyId)).thenReturn(Optional.of(policy));
+
+        Payment pendingPayment = pendingPhonePePayment(policy, "checkout-token");
+        when(payments.findFirstByPolicyIdAndGatewayAndStatusOrderByCreatedAtDesc(
+                policyId, "PHONEPE", PaymentStatus.PENDING)).thenReturn(Optional.of(pendingPayment));
+
+        PaymentService service = new PaymentService(policies, payments, mock(InvoiceService.class), phonePeClient,
+                "merchant", "https://example.test/redirect", "webhook-user", "webhook-password");
+        UserPrincipal principal = new UserPrincipal(UUID.randomUUID(), null, vendorId,
+                "+919000000000", UserRole.ADMIN);
+
+        PhonePeOrderResponse response = service.createPhonePeOrder(policyId, principal);
+
+        assertEquals(pendingPayment.getPaymentNumber(), response.paymentNumber());
+        assertEquals(pendingPayment.getGatewayOrderId(), response.orderId());
+        assertEquals("checkout-token", response.token());
+        verify(phonePeClient, never()).createSdkOrder(any(CreateSdkOrderRequest.class));
+        verify(payments, never()).saveAndFlush(any(Payment.class));
+    }
+
+    @Test
+    void refreshesMissingTokenOnExistingPendingPhonePeOrder() {
+        UUID policyId = UUID.randomUUID();
+        UUID vendorId = UUID.randomUUID();
+        PolicyRepository policies = mock(PolicyRepository.class);
+        PaymentRepository payments = mock(PaymentRepository.class);
+        StandardCheckoutClient phonePeClient = mock(StandardCheckoutClient.class);
+
+        Vendor vendor = new Vendor();
+        vendor.setId(vendorId);
+        Policy policy = new Policy();
+        policy.setId(policyId);
+        policy.setVendor(vendor);
+        policy.setStatus(PolicyStatus.PENDING);
+        policy.setTotalAmount(new BigDecimal("100.00"));
+        when(policies.findByIdForUpdate(policyId)).thenReturn(Optional.of(policy));
+
+        Payment pendingPayment = pendingPhonePePayment(policy, null);
+        when(payments.findFirstByPolicyIdAndGatewayAndStatusOrderByCreatedAtDesc(
+                policyId, "PHONEPE", PaymentStatus.PENDING)).thenReturn(Optional.of(pendingPayment));
+        CreateSdkOrderResponse phonePeOrder = new CreateSdkOrderResponse();
+        phonePeOrder.setOrderId(pendingPayment.getGatewayOrderId());
+        phonePeOrder.setToken("refreshed-checkout-token");
+        when(phonePeClient.createSdkOrder(any(CreateSdkOrderRequest.class))).thenReturn(phonePeOrder);
+        when(payments.saveAndFlush(pendingPayment)).thenReturn(pendingPayment);
+
+        PaymentService service = new PaymentService(policies, payments, mock(InvoiceService.class), phonePeClient,
+                "merchant", "https://example.test/redirect", "webhook-user", "webhook-password");
+        UserPrincipal principal = new UserPrincipal(UUID.randomUUID(), null, vendorId,
+                "+919000000000", UserRole.ADMIN);
+
+        PhonePeOrderResponse response = service.createPhonePeOrder(policyId, principal);
+
+        assertEquals(pendingPayment.getPaymentNumber(), response.paymentNumber());
+        assertEquals(pendingPayment.getGatewayOrderId(), response.orderId());
+        assertEquals("refreshed-checkout-token", response.token());
+        assertEquals("refreshed-checkout-token", pendingPayment.getCheckoutToken());
+        verify(payments).saveAndFlush(pendingPayment);
     }
 
     @Test
@@ -129,6 +206,19 @@ class PaymentServiceTests {
         assertEquals("PLC-2026-000001", response.content().getFirst().policyNumber());
         assertEquals("OMO2607251627593576260751", response.content().getFirst().gatewayOrderId());
         assertEquals("UPI_INTENT", response.content().getFirst().paymentMethod());
+    }
+
+    private Payment pendingPhonePePayment(Policy policy, String checkoutToken) {
+        Payment payment = new Payment();
+        payment.setPaymentNumber("PAY-2026-000019");
+        payment.setPolicy(policy);
+        payment.setGateway("PHONEPE");
+        payment.setMerchantOrderId("merchant-order-19");
+        payment.setGatewayOrderId("OMO2607251627593576260751");
+        payment.setCheckoutToken(checkoutToken);
+        payment.setAmount(new BigDecimal("100.00"));
+        payment.setStatus(PaymentStatus.PENDING);
+        return payment;
     }
 
     @Test

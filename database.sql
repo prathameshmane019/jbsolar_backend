@@ -188,6 +188,7 @@ CREATE TABLE payments (
                           gateway            VARCHAR(50)  NOT NULL,
                           merchant_order_id  VARCHAR(150) NOT NULL,
                           gateway_order_id   VARCHAR(150) NULL,
+                          checkout_token     TEXT NULL,
                           gateway_payment_id VARCHAR(150) NULL,
                           amount             NUMERIC(12,2) NOT NULL CHECK (amount > 0),
                           payment_method     VARCHAR(50)  NULL,

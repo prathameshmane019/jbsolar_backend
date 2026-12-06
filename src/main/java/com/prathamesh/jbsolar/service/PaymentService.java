@@ -80,27 +80,35 @@ public class PaymentService {
                     "Only pending policies can start a payment");
         }
 
+        long amountPaise = toPaise(policy.getTotalAmount());
         var existingPayment = payments.findFirstByPolicyIdAndGatewayAndStatusOrderByCreatedAtDesc(
                 policyId, "PHONEPE", PaymentStatus.PENDING);
         if (existingPayment.isPresent()) {
-            throw new ApiException(HttpStatus.CONFLICT, "payment_in_progress",
-                    "A payment is already in progress for this policy; check its status before retrying");
+            Payment payment = existingPayment.get();
+            if (payment.getAmount().compareTo(policy.getTotalAmount()) != 0) {
+                throw new ApiException(HttpStatus.CONFLICT, "payment_amount_mismatch",
+                        "The pending payment amount differs from the policy; check its status before retrying");
+            }
+            if (isBlank(payment.getCheckoutToken())) {
+                CreateSdkOrderResponse response = requestPhonePeOrder(payment.getMerchantOrderId(), amountPaise);
+                if (!isValidOrderResponse(response)) {
+                    throw phonePeUnavailable();
+                }
+                if (!isBlank(payment.getGatewayOrderId())
+                        && !payment.getGatewayOrderId().equals(response.getOrderId())) {
+                    throw new ApiException(HttpStatus.CONFLICT, "payment_order_mismatch",
+                            "PhonePe returned a different order for this pending payment");
+                }
+                payment.setGatewayOrderId(response.getOrderId());
+                payment.setCheckoutToken(response.getToken());
+                payments.saveAndFlush(payment);
+            }
+            return toPhonePeOrderResponse(payment);
         }
 
-        long amountPaise = toPaise(policy.getTotalAmount());
         String merchantOrderId = UUID.randomUUID().toString();
-        CreateSdkOrderResponse response;
-        try {
-            CreateSdkOrderRequest request = CreateSdkOrderRequest.StandardCheckoutBuilder()
-                    .merchantOrderId(merchantOrderId)
-                    .amount(amountPaise)
-                    .redirectUrl(redirectUrl)
-                    .build();
-            response = phonePeClient.createSdkOrder(request);
-        } catch (PhonePeException exception) {
-            throw phonePeUnavailable();
-        }
-        if (response == null || isBlank(response.getOrderId()) || isBlank(response.getToken())) {
+        CreateSdkOrderResponse response = requestPhonePeOrder(merchantOrderId, amountPaise);
+        if (!isValidOrderResponse(response)) {
             throw phonePeUnavailable();
         }
 
@@ -109,12 +117,12 @@ public class PaymentService {
         payment.setGateway("PHONEPE");
         payment.setMerchantOrderId(merchantOrderId);
         payment.setGatewayOrderId(response.getOrderId());
+        payment.setCheckoutToken(response.getToken());
         payment.setAmount(policy.getTotalAmount());
         payment.setStatus(PaymentStatus.PENDING);
         payments.saveAndFlush(payment);
 
-        return new PhonePeOrderResponse(payment.getPaymentNumber(), merchantId, response.getOrderId(),
-                response.getToken());
+        return toPhonePeOrderResponse(payment);
     }
 
     public PaymentResponse syncPhonePeStatus(String paymentNumber, UserPrincipal principal) {
@@ -245,6 +253,7 @@ public class PaymentService {
             return payments.saveAndFlush(payment);
         } else if (isState(status.getState(), "FAILED")) {
             payment.setStatus(PaymentStatus.FAILED);
+            payment.setCheckoutToken(null);
             return payments.saveAndFlush(payment);
         }
         if (gatewayOrderIdWasMissing && !isBlank(status.getOrderId())) {
@@ -260,6 +269,7 @@ public class PaymentService {
                         .findFirst()
                         .orElse(null);
         payment.setStatus(PaymentStatus.SUCCESS);
+        payment.setCheckoutToken(null);
         if (completedDetail != null) {
             payment.setGatewayPaymentId(completedDetail.getTransactionId());
             if (completedDetail.getPaymentMode() != null) {
@@ -306,6 +316,28 @@ public class PaymentService {
 
     private boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    private CreateSdkOrderResponse requestPhonePeOrder(String merchantOrderId, long amountPaise) {
+        try {
+            CreateSdkOrderRequest request = CreateSdkOrderRequest.StandardCheckoutBuilder()
+                    .merchantOrderId(merchantOrderId)
+                    .amount(amountPaise)
+                    .redirectUrl(redirectUrl)
+                    .build();
+            return phonePeClient.createSdkOrder(request);
+        } catch (PhonePeException exception) {
+            throw phonePeUnavailable();
+        }
+    }
+
+    private boolean isValidOrderResponse(CreateSdkOrderResponse response) {
+        return response != null && !isBlank(response.getOrderId()) && !isBlank(response.getToken());
+    }
+
+    private PhonePeOrderResponse toPhonePeOrderResponse(Payment payment) {
+        return new PhonePeOrderResponse(payment.getPaymentNumber(), merchantId,
+                payment.getGatewayOrderId(), payment.getCheckoutToken());
     }
 
     private void requirePhonePePayment(Payment payment) {

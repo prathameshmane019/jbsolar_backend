@@ -1,0 +1,5 @@
+BEGIN;
+
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS checkout_token TEXT NULL;
+
+COMMIT;

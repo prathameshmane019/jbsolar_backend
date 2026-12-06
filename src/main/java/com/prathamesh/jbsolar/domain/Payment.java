@@ -52,6 +52,9 @@ public class Payment {
     @Column(name = "gateway_order_id", length = 150)
     private String gatewayOrderId;
 
+    @Column(name = "checkout_token", columnDefinition = "text")
+    private String checkoutToken;
+
     @Column(name = "gateway_payment_id", unique = true, length = 150)
     private String gatewayPaymentId;
 
