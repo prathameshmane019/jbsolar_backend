@@ -15,5 +15,5 @@ public record InvoiceDetailResponse(
         String farmerName, String farmerCode, String farmerMobile, String farmerAddress,
         String vendorName, String vendorCode, String vendorMobile, String vendorEmail,
         UUID paymentId, String paymentNumber, String paymentMethod, String gateway,
-        String gatewayPaymentId, Instant paidAt) {
+        String gatewayPaymentId) {
 }

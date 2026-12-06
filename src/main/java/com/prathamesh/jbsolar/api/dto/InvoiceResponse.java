@@ -12,6 +12,6 @@ public record InvoiceResponse(UUID id, String invoiceNumber, UUID policyId, Stri
         Integer durationMonths, BigDecimal gstPercentage, String farmerName, String farmerCode,
         String farmerMobile, String farmerAddress, String vendorName, String vendorCode,
         String vendorMobile, String vendorEmail, String paymentNumber, String paymentMethod,
-        String gateway, String gatewayPaymentId, Instant paidAt) {
+        String gateway, String gatewayPaymentId) {
 }
 

@@ -192,7 +192,6 @@ CREATE TABLE payments (
                           payment_method     VARCHAR(50)  NULL,
                           status             VARCHAR(255) NOT NULL DEFAULT 'PENDING'
                               CHECK (status IN ('PENDING', 'SUCCESS', 'FAILED', 'REFUNDED')),
-                          paid_at            TIMESTAMP(0) NULL,
                           created_at         TIMESTAMP(0) NOT NULL DEFAULT CURRENT_TIMESTAMP,
                           updated_at         TIMESTAMP(0) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

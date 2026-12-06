@@ -237,7 +237,7 @@ public class DataExportService {
         header(sheet, "Invoice number", "Invoice date", "Created at", "Policy number", "Policy start date",
                 "Policy end date", "Farmer code", "Farmer name", "Farmer mobile", "Plan code", "Plan",
                 "Vendor code", "Vendor", "Amount", "GST", "Total amount", "Payment number",
-                "Payment method", "Gateway", "Gateway payment ID", "Paid at");
+                "Payment method", "Gateway", "Gateway payment ID");
         int row = 1;
         int pageNumber = 0;
         Page<Invoice> page;
@@ -283,7 +283,7 @@ public class DataExportService {
                         policy.getVendor().getVendorCode(), policy.getVendor().getName(),
                         invoice.getAmount(), invoice.getGstAmount(), invoice.getTotalAmount(),
                         payment.getPaymentNumber(), payment.getPaymentMethod(), payment.getGateway(),
-                        payment.getGatewayPaymentId(), payment.getPaidAt());
+                        payment.getGatewayPaymentId());
             }
         } while (page.hasNext());
     }

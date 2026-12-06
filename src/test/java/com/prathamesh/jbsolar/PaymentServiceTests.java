@@ -57,10 +57,10 @@ class PaymentServiceTests {
         when(payments.findById(paymentId)).thenReturn(Optional.of(payment));
         when(policies.findByIdForUpdate(policyId)).thenReturn(Optional.of(policy));
         when(payments.findByIdForUpdate(paymentId)).thenReturn(Optional.of(payment));
+        when(payments.saveAndFlush(payment)).thenReturn(payment);
 
         OrderStatusResponse phonePeStatus = new OrderStatusResponse();
-        phonePeStatus.setState("SUCCESS");
-        phonePeStatus.setMerchantOrderId(merchantOrderId);
+        phonePeStatus.setState("COMPLETED");
         phonePeStatus.setAmount(10000);
         when(phonePeClient.getOrderStatus(merchantOrderId)).thenReturn(phonePeStatus);
 
@@ -74,5 +74,6 @@ class PaymentServiceTests {
         assertEquals(PaymentStatus.SUCCESS, response.status());
         assertEquals(PolicyStatus.ACTIVE, policy.getStatus());
         verify(invoices).createForPayment(policy, payment);
+        verify(payments).saveAndFlush(payment);
     }
 }

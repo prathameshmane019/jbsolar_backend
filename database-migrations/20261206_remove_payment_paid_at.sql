@@ -1,0 +1,5 @@
+BEGIN;
+
+ALTER TABLE payments DROP COLUMN IF EXISTS paid_at;
+
+COMMIT;

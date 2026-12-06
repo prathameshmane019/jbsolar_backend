@@ -154,14 +154,17 @@ public class PaymentService {
 
         logger.info("PhonePe order status for payment {} is {}", payment.getId(), status.getState());
         if (isCompleted(status.getState())) {
-            if (!payment.getGatewayOrderId().equals(status.getMerchantOrderId())
+            if ((!isBlank(status.getMerchantOrderId())
+                    && !payment.getGatewayOrderId().equals(status.getMerchantOrderId()))
                     || status.getAmount() != toPaise(payment.getAmount())) {
                 throw new ApiException(HttpStatus.CONFLICT, "payment_amount_mismatch",
                         "PhonePe order details do not match the policy payment");
             }
             completePayment(payment, policy, status);
+            return payments.saveAndFlush(payment);
         } else if (isState(status.getState(), "FAILED")) {
             payment.setStatus(PaymentStatus.FAILED);
+            return payments.saveAndFlush(payment);
         }
         return payment;
     }
@@ -179,11 +182,10 @@ public class PaymentService {
                 payment.setPaymentMethod(completedDetail.getPaymentMode().name());
             }
         }
-        Instant paidAt = Instant.now();
-        payment.setPaidAt(paidAt);
+        Instant purchasedAt = Instant.now();
         if (policy.getStatus() == PolicyStatus.PENDING) {
             policy.setStatus(PolicyStatus.ACTIVE);
-            policy.setPurchasedAt(paidAt);
+            policy.setPurchasedAt(purchasedAt);
         }
         invoices.createForPayment(policy, payment);
     }

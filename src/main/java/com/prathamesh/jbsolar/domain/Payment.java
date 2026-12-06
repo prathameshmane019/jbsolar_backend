@@ -62,9 +62,6 @@ public class Payment {
     @Column(nullable = false, length = 30)
     private PaymentStatus status = PaymentStatus.PENDING;
 
-    @Column(name = "paid_at")
-    private Instant paidAt;
-
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

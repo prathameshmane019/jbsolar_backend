@@ -133,7 +133,7 @@ public class InvoiceService {
                 farmer.getFullName(), farmer.getCustomerCode(), farmer.getMobile(), farmerAddress,
                 vendor.getName(), vendor.getVendorCode(), vendor.getMobile(), vendor.getEmail(),
                 payment.getPaymentNumber(), payment.getPaymentMethod(), payment.getGateway(),
-                payment.getGatewayPaymentId(), payment.getPaidAt());
+                payment.getGatewayPaymentId());
     }
 
     private boolean canAccess(UUID vendorId, UserPrincipal principal) {

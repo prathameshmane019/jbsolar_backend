@@ -125,7 +125,6 @@ class DataExportServiceTests {
         payment.setPaymentNumber("PAY-2026-000001");
         payment.setGateway("DUMMY");
         payment.setPaymentMethod("DUMMY");
-        payment.setPaidAt(Instant.parse("2026-01-01T00:00:00Z"));
 
         Invoice invoice = new Invoice();
         invoice.setInvoiceNumber("INV-2026-000001");
