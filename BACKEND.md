@@ -22,6 +22,8 @@ For an existing database, apply [`database-migrations/20261128_database_generate
 - `APP_ADMIN_MOBILE` and `APP_ADMIN_PASSWORD` — optionally create the first admin on startup; set both together
 - `DDL_AUTO` — defaults to `update` for local development; production should use versioned migrations and `validate`
 
+API request logs include method, path, status, duration, and bounded JSON bodies with credentials and personal details redacted. Non-JSON payloads, PhonePe webhook bodies, and streamed exports are omitted.
+
 Run with `mvnw.cmd spring-boot:run` on Windows or `./mvnw spring-boot:run` on macOS/Linux. The app listens on port 8080 by default (`PORT` overrides it).
 
 ## Runtime capacity and request limits

@@ -41,7 +41,7 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationFilter jwtFilter,
-            ApiRateLimitFilter rateLimitFilter) throws Exception {
+            ApiRateLimitFilter rateLimitFilter, ApiRequestLoggingFilter requestLoggingFilter) throws Exception {
         return http.cors(cors -> { }).csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
@@ -60,8 +60,17 @@ public class SecurityConfig {
                             "{\"error\":\"unauthorized\",\"message\":\"A valid bearer access token is required; log in again if it has expired\"}");
                 }))
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(requestLoggingFilter, JwtAuthenticationFilter.class)
                 .addFilterAfter(rateLimitFilter, JwtAuthenticationFilter.class)
                 .build();
+    }
+
+    @Bean
+    FilterRegistrationBean<ApiRequestLoggingFilter> apiRequestLoggingFilterRegistration(
+            ApiRequestLoggingFilter filter) {
+        FilterRegistrationBean<ApiRequestLoggingFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean
