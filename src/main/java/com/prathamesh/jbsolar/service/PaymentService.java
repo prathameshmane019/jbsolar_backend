@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -32,6 +34,8 @@ import com.prathamesh.jbsolar.security.UserPrincipal;
 @Service
 @Transactional
 public class PaymentService {
+    private static final Logger logger = LoggerFactory.getLogger(PaymentService.class);
+
     private final PolicyRepository policies;
     private final PaymentRepository payments;
     private final InvoiceService invoices;
@@ -148,14 +152,15 @@ public class PaymentService {
             throw phonePeUnavailable();
         }
 
-        if ("COMPLETED".equals(status.getState())) {
+        logger.info("PhonePe order status for payment {} is {}", payment.getId(), status.getState());
+        if (isCompleted(status.getState())) {
             if (!payment.getGatewayOrderId().equals(status.getMerchantOrderId())
                     || status.getAmount() != toPaise(payment.getAmount())) {
                 throw new ApiException(HttpStatus.CONFLICT, "payment_amount_mismatch",
                         "PhonePe order details do not match the policy payment");
             }
             completePayment(payment, policy, status);
-        } else if ("FAILED".equals(status.getState())) {
+        } else if (isState(status.getState(), "FAILED")) {
             payment.setStatus(PaymentStatus.FAILED);
         }
         return payment;
@@ -164,7 +169,7 @@ public class PaymentService {
     private void completePayment(Payment payment, Policy policy, OrderStatusResponse status) {
         PaymentDetail completedDetail = status.getPaymentDetails() == null ? null
                 : status.getPaymentDetails().stream()
-                        .filter(detail -> detail != null && "COMPLETED".equals(detail.getState()))
+                        .filter(detail -> detail != null && isCompleted(detail.getState()))
                         .findFirst()
                         .orElse(null);
         payment.setStatus(PaymentStatus.SUCCESS);
@@ -190,6 +195,14 @@ public class PaymentService {
                 || type == CallbackType.CHECKOUT_ORDER_COMPLETED
                 || type == CallbackType.CHECKOUT_ORDER_FAILED
                 || type == CallbackType.CHECKOUT_TRANSACTION_ATTEMPT_FAILED;
+    }
+
+    private boolean isCompleted(String state) {
+        return isState(state, "COMPLETED") || isState(state, "SUCCESS");
+    }
+
+    private boolean isState(String actual, String expected) {
+        return actual != null && expected.equalsIgnoreCase(actual.trim());
     }
 
     private long toPaise(BigDecimal amount) {

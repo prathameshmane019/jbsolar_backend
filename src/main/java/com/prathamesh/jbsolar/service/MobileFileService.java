@@ -88,12 +88,35 @@ public class MobileFileService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_file_size",
                     "File size must be between 1 byte and 10 MiB");
         }
+        UploadPurpose purpose = resolvePurpose(request.resourceType(), request.purpose(), request.contentType());
+        requireResourceAccess(request.resourceType(), request.resourceId(), agent.getVendor().getId());
+        if (request.resourceType() == UploadResourceType.POLICY) {
+            requirePolicyAccessForUpdate(request.resourceId(), agent.getVendor().getId());
+            var uploadedEvidence = files
+                    .findFirstByResourceTypeAndResourceIdAndPurposeAndUploadedAtIsNotNullOrderByCreatedAtDesc(
+                            request.resourceType(), request.resourceId(), purpose);
+            if (uploadedEvidence.isPresent()) {
+                throw new ApiException(HttpStatus.CONFLICT, "policy_evidence_already_uploaded",
+                        "This policy evidence is already uploaded; list the policy files to resume");
+            }
+            var pendingEvidence = files
+                    .findFirstByResourceTypeAndResourceIdAndPurposeAndUploadedAtIsNullOrderByCreatedAtDesc(
+                            request.resourceType(), request.resourceId(), purpose);
+            if (pendingEvidence.isPresent()) {
+                StoredFile pending = pendingEvidence.get();
+                if (!pending.getOriginalFilename().equals(request.originalFilename().trim())
+                        || !pending.getContentType().equalsIgnoreCase(request.contentType())
+                        || pending.getFileSize() != request.fileSize()) {
+                    throw new ApiException(HttpStatus.CONFLICT, "policy_evidence_upload_in_progress",
+                            "An upload for this policy evidence is already in progress");
+                }
+                return createUploadUrlResponse(pending);
+            }
+        }
         if (files.getTotalReservedBytes() > storage.getMaxBytes() - request.fileSize()) {
             throw new ApiException(HttpStatus.INSUFFICIENT_STORAGE, "storage_limit_reached",
                     "The configured object-storage limit has been reached");
         }
-        UploadPurpose purpose = resolvePurpose(request.resourceType(), request.purpose(), request.contentType());
-        requireResourceAccess(request.resourceType(), request.resourceId(), agent.getVendor().getId());
         String folder = request.resourceType() == UploadResourceType.POLICY ? "policies" : "farmers";
         String key = folder + "/" + request.resourceId() + "/" + UUID.randomUUID();
         StoredFile file = new StoredFile();
@@ -107,6 +130,11 @@ public class MobileFileService {
         file.setCreatedBy(agent);
         files.save(file);
 
+        return createUploadUrlResponse(file);
+    }
+
+    private UploadUrlResponse createUploadUrlResponse(StoredFile file) {
+        String key = file.getStorageKey();
         PutObjectRequest putRequest = PutObjectRequest.builder().bucket(storage.getBucket()).key(key).build();
         var signed = presigner.presignPutObject(PutObjectPresignRequest.builder()
                 .signatureDuration(URL_LIFETIME).putObjectRequest(putRequest).build());
@@ -227,6 +255,10 @@ public class MobileFileService {
             UUID resourceId, UserPrincipal principal) {
         var agent = requireAgent(principal);
         requireResourceAccess(resourceType, resourceId, agent.getVendor().getId());
+        if (resourceType == UploadResourceType.POLICY) {
+            return files.findAllByResourceTypeAndResourceIdAndUploadedAtIsNotNullOrderByCreatedAtDesc(
+                    resourceType, resourceId).stream().map(this::toResponse).toList();
+        }
         return files.findAllByResourceTypeAndResourceIdAndCreatedByIdAndUploadedAtIsNotNullOrderByCreatedAtDesc(
                         resourceType, resourceId, agent.getId()).stream().map(this::toResponse).toList();
     }
@@ -288,6 +320,13 @@ public class MobileFileService {
             throw new ApiException(HttpStatus.NOT_FOUND, "upload_resource_not_found",
                     "The upload resource was not found in your vendor data");
         }
+    }
+
+    private void requirePolicyAccessForUpdate(UUID policyId, UUID vendorId) {
+        policies.findByIdForUpdate(policyId)
+                .filter(row -> row.getDeletedAt() == null && row.getVendor().getId().equals(vendorId))
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "upload_resource_not_found",
+                        "The upload resource was not found in your vendor data"));
     }
 
     private FileMetadataResponse toResponse(StoredFile file) {

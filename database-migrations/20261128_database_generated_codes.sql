@@ -28,7 +28,7 @@ BEGIN
 
     IF has_customer_code AND has_farmer_code THEN
         IF EXISTS (
-            SELECT 1
+            SELECT 1   
             FROM farmers
             WHERE customer_code IS NOT NULL
               AND farmer_code IS NOT NULL

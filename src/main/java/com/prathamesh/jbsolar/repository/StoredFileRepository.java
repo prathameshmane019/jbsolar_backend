@@ -15,6 +15,14 @@ public interface StoredFileRepository extends JpaRepository<StoredFile, UUID> {
     Optional<StoredFile> findByIdAndCreatedById(UUID id, UUID agentId);
     List<StoredFile> findAllByResourceTypeAndResourceIdAndCreatedByIdAndUploadedAtIsNotNullOrderByCreatedAtDesc(
             com.prathamesh.jbsolar.domain.UploadResourceType resourceType, UUID resourceId, UUID agentId);
+    java.util.Optional<StoredFile>
+            findFirstByResourceTypeAndResourceIdAndPurposeAndUploadedAtIsNotNullOrderByCreatedAtDesc(
+                    com.prathamesh.jbsolar.domain.UploadResourceType resourceType, UUID resourceId,
+                    com.prathamesh.jbsolar.domain.UploadPurpose purpose);
+    java.util.Optional<StoredFile>
+            findFirstByResourceTypeAndResourceIdAndPurposeAndUploadedAtIsNullOrderByCreatedAtDesc(
+                    com.prathamesh.jbsolar.domain.UploadResourceType resourceType, UUID resourceId,
+                    com.prathamesh.jbsolar.domain.UploadPurpose purpose);
     List<StoredFile> findAllByUploadedAtIsNullAndCreatedAtBeforeOrderByCreatedAtAsc(
             Instant cutoff, Pageable pageable);
     List<StoredFile> findAllByResourceTypeAndResourceIdAndUploadedAtIsNotNullOrderByCreatedAtDesc(

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -139,13 +140,109 @@ class ObjectStorageTests {
     }
 
     @Test
+    void policyEvidenceUploadReusesItsPendingRecordWhenResumed() {
+        UUID agentId = UUID.randomUUID();
+        UUID vendorId = UUID.randomUUID();
+        UUID policyId = UUID.randomUUID();
+        ObjectStorageProperties storage = configuredStorage();
+        StoredFile pending = uploadedPolicyFile(policyId);
+        pending.setId(UUID.randomUUID());
+        pending.setPurpose(UploadPurpose.CUSTOMER_SIGNATURE);
+        pending.setUploadedAt(null);
+        StoredFileRepository files = mock(StoredFileRepository.class);
+        VendorAgentRepository agents = mock(VendorAgentRepository.class);
+        PolicyRepository policies = mock(PolicyRepository.class);
+        UserPrincipal principal = configurePolicyAgent(agentId, vendorId, policyId, agents, policies);
+        when(files.findFirstByResourceTypeAndResourceIdAndPurposeAndUploadedAtIsNotNullOrderByCreatedAtDesc(
+                UploadResourceType.POLICY, policyId, UploadPurpose.CUSTOMER_SIGNATURE))
+                .thenReturn(Optional.empty());
+        when(files.findFirstByResourceTypeAndResourceIdAndPurposeAndUploadedAtIsNullOrderByCreatedAtDesc(
+                UploadResourceType.POLICY, policyId, UploadPurpose.CUSTOMER_SIGNATURE))
+                .thenReturn(Optional.of(pending));
+
+        try (S3Presigner presigner = presigner(storage)) {
+            MobileFileService service = new MobileFileService(storage, presigner, mock(S3Client.class),
+                    files, agents, mock(FarmerRepository.class), policies);
+
+            var response = service.createUploadUrl(new UploadUrlRequest(UploadResourceType.POLICY,
+                    policyId, UploadPurpose.CUSTOMER_SIGNATURE, "pump.jpg", "image/jpeg", 2048), principal);
+
+            assertEquals(pending.getId(), response.fileId());
+            assertTrue(response.uploadUrl().startsWith("https://"));
+            verify(files, never()).save(any(StoredFile.class));
+        }
+    }
+
+    @Test
+    void policyEvidenceUploadIsRejectedWhenThatPurposeIsAlreadyComplete() {
+        UUID agentId = UUID.randomUUID();
+        UUID vendorId = UUID.randomUUID();
+        UUID policyId = UUID.randomUUID();
+        ObjectStorageProperties storage = configuredStorage();
+        StoredFile uploaded = uploadedPolicyFile(policyId);
+        uploaded.setPurpose(UploadPurpose.CUSTOMER_SIGNATURE);
+        uploaded.setUploadedAt(Instant.now());
+        StoredFileRepository files = mock(StoredFileRepository.class);
+        VendorAgentRepository agents = mock(VendorAgentRepository.class);
+        PolicyRepository policies = mock(PolicyRepository.class);
+        UserPrincipal principal = configurePolicyAgent(agentId, vendorId, policyId, agents, policies);
+        when(files.findFirstByResourceTypeAndResourceIdAndPurposeAndUploadedAtIsNotNullOrderByCreatedAtDesc(
+                UploadResourceType.POLICY, policyId, UploadPurpose.CUSTOMER_SIGNATURE))
+                .thenReturn(Optional.of(uploaded));
+
+        try (S3Presigner presigner = presigner(storage)) {
+            MobileFileService service = new MobileFileService(storage, presigner, mock(S3Client.class),
+                    files, agents, mock(FarmerRepository.class), policies);
+
+            ApiException exception = assertThrows(ApiException.class,
+                    () -> service.createUploadUrl(new UploadUrlRequest(UploadResourceType.POLICY,
+                            policyId, UploadPurpose.CUSTOMER_SIGNATURE, "pump.jpg", "image/jpeg", 2048),
+                            principal));
+
+            assertEquals("policy_evidence_already_uploaded", exception.getCode());
+            verify(files, never()).save(any(StoredFile.class));
+        }
+    }
+
+    @Test
+    void policyEvidenceListIncludesFilesUploadedByOtherAgentsOfTheVendor() {
+        UUID agentId = UUID.randomUUID();
+        UUID vendorId = UUID.randomUUID();
+        UUID policyId = UUID.randomUUID();
+        ObjectStorageProperties storage = configuredStorage();
+        StoredFile uploaded = uploadedPolicyFile(policyId);
+        uploaded.setPurpose(UploadPurpose.CUSTOMER_SIGNATURE);
+        StoredFileRepository files = mock(StoredFileRepository.class);
+        VendorAgentRepository agents = mock(VendorAgentRepository.class);
+        PolicyRepository policies = mock(PolicyRepository.class);
+        UserPrincipal principal = configurePolicyAgent(agentId, vendorId, policyId, agents, policies);
+        when(files.findAllByResourceTypeAndResourceIdAndUploadedAtIsNotNullOrderByCreatedAtDesc(
+                UploadResourceType.POLICY, policyId)).thenReturn(List.of(uploaded));
+
+        try (S3Presigner presigner = presigner(storage)) {
+            MobileFileService service = new MobileFileService(storage, presigner, mock(S3Client.class),
+                    files, agents, mock(FarmerRepository.class), policies);
+
+            var listed = service.listForResource(UploadResourceType.POLICY, policyId, principal);
+
+            assertEquals(1, listed.size());
+            assertEquals(UploadPurpose.CUSTOMER_SIGNATURE, listed.getFirst().purpose());
+            verify(files, never()).findAllByResourceTypeAndResourceIdAndCreatedByIdAndUploadedAtIsNotNullOrderByCreatedAtDesc(
+                    UploadResourceType.POLICY, policyId, agentId);
+        }
+    }
+
+    @Test
     void uploadIsRejectedWhenTheConfiguredStorageAllowanceIsAlreadyReserved() {
         UUID agentId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
+        UUID vendorId = UUID.randomUUID();
+        UUID farmerId = UUID.randomUUID();
         ObjectStorageProperties storage = configuredStorage();
         storage.setMaxBytes(10);
         StoredFileRepository files = mock(StoredFileRepository.class);
         VendorAgentRepository agents = mock(VendorAgentRepository.class);
+        FarmerRepository farmers = mock(FarmerRepository.class);
         VendorAgent agent = mock(VendorAgent.class);
         var vendor = mock(com.prathamesh.jbsolar.domain.Vendor.class);
         when(agents.findById(agentId)).thenReturn(Optional.of(agent));
@@ -154,14 +251,18 @@ class ObjectStorageTests {
         when(agent.getVendor()).thenReturn(vendor);
         when(vendor.getDeletedAt()).thenReturn(null);
         when(vendor.getStatus()).thenReturn(RecordStatus.ACTIVE);
+        when(vendor.getId()).thenReturn(vendorId);
+        Farmer farmer = mock(Farmer.class);
+        when(farmer.getDeletedAt()).thenReturn(null);
+        when(farmers.findByIdAndCreatedByVendorId(farmerId, vendorId)).thenReturn(Optional.of(farmer));
         when(files.getTotalReservedBytes()).thenReturn(10L);
 
         try (S3Presigner presigner = presigner(storage)) {
             MobileFileService service = new MobileFileService(storage, presigner, mock(S3Client.class),
-                    files, agents, mock(FarmerRepository.class), mock(PolicyRepository.class));
-            UserPrincipal principal = new UserPrincipal(userId, agentId, UUID.randomUUID(),
+                    files, agents, farmers, mock(PolicyRepository.class));
+            UserPrincipal principal = new UserPrincipal(userId, agentId, vendorId,
                     "+919000000000", UserRole.VENDOR_AGENT);
-            UploadUrlRequest request = new UploadUrlRequest(UploadResourceType.FARMER, UUID.randomUUID(),
+            UploadUrlRequest request = new UploadUrlRequest(UploadResourceType.FARMER, farmerId,
                     UploadPurpose.FARMER_DOCUMENT, "document.pdf", "application/pdf", 1);
 
             ApiException exception = assertThrows(ApiException.class,
@@ -183,6 +284,7 @@ class ObjectStorageTests {
 
     private StoredFile uploadedPolicyFile(UUID policyId) {
         StoredFile file = new StoredFile();
+        file.setId(UUID.randomUUID());
         file.setResourceType(UploadResourceType.POLICY);
         file.setResourceId(policyId);
         file.setStorageKey("policies/" + policyId + "/" + UUID.randomUUID());
@@ -191,6 +293,27 @@ class ObjectStorageTests {
         file.setFileSize(2048);
         file.setUploadedAt(Instant.now());
         return file;
+    }
+
+    private UserPrincipal configurePolicyAgent(UUID agentId, UUID vendorId, UUID policyId,
+            VendorAgentRepository agents, PolicyRepository policies) {
+        Vendor vendor = mock(Vendor.class);
+        when(vendor.getId()).thenReturn(vendorId);
+        when(vendor.getDeletedAt()).thenReturn(null);
+        when(vendor.getStatus()).thenReturn(RecordStatus.ACTIVE);
+        VendorAgent agent = mock(VendorAgent.class);
+        when(agent.getId()).thenReturn(agentId);
+        when(agent.getDeletedAt()).thenReturn(null);
+        when(agent.getStatus()).thenReturn(RecordStatus.ACTIVE);
+        when(agent.getVendor()).thenReturn(vendor);
+        when(agents.findById(agentId)).thenReturn(Optional.of(agent));
+        Policy policy = mock(Policy.class);
+        when(policy.getDeletedAt()).thenReturn(null);
+        when(policy.getVendor()).thenReturn(vendor);
+        when(policies.findById(policyId)).thenReturn(Optional.of(policy));
+        when(policies.findByIdForUpdate(policyId)).thenReturn(Optional.of(policy));
+        return new UserPrincipal(UUID.randomUUID(), agentId, vendorId,
+                "+919000000000", UserRole.VENDOR_AGENT);
     }
 
     private S3Presigner presigner(ObjectStorageProperties properties) {
